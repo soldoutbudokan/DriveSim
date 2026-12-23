@@ -242,9 +242,9 @@ export class PersonAnimator {
         const k = sm(u);
         ox = lerp(tx, hx, k);
         oy = lerp(ty, hy, k);
-        // knee-driven clearance: the swing knee flexes ~60° early in swing
+        // knee-driven clearance: the swing knee flexes ~57-60° early in swing
         // (gait data), so never let the ankle hang lower than that allows
-        const flexMin = u < 0.25 ? lerp(0.36, 1.08, sm(u / 0.25)) : lerp(1.08, 0.06, sm((u - 0.25) / 0.75));
+        const flexMin = u < 0.25 ? lerp(0.36, 1.0, sm(u / 0.25)) : lerp(1.0, 0.06, sm((u - 0.25) / 0.75));
         const dmax = L * Math.cos(flexMin / 2);
         const dz = z + ox;
         const dx = side * (this.stepHalf - d.hipHalf);

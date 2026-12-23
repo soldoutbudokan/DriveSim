@@ -153,12 +153,13 @@ registerPreview('people-lineup', (ctx) => {
 registerPreview('people-walk', (ctx) => {
   studioGround(ctx.group);
   const rng = mulberry32(SEED + 5);
-  const looks: PersonLook[] = [randomLook(rng), randomLook(rng)];
+  const looks: PersonLook[] = [override(randomLook(rng)), randomLook(rng)];
   const actors: Actor[] = looks.map((l, i) => {
     const a = actor(buildPerson(l, i + 1), 0, -9.6 + i * 1.2, Math.PI / 2, true, 1.35);
     a.min = -1e9;
     a.max = 1e9;
     a.x = -1.5 + i * 0.7;
+    a.phase = 0.4 + i * 2.1; // deterministic, so `pt` frame pairs are comparable
     ctx.group.add(a.fig.root);
     return a;
   });
