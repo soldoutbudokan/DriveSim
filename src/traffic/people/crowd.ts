@@ -72,6 +72,7 @@ export class SidewalkCrowd {
   private frame = 0;
   private target: number;
   private seeded = false;
+  private lastFocus = { x: Number.NaN, z: 0 };
   /** Node clearance: distance from a node centre to the cross streets' sidewalks. */
   private nodeClear = new Map<string, number>();
 
@@ -118,9 +119,21 @@ export class SidewalkCrowd {
   update(dt: number, focus: { x: number; z: number } | null): void {
     if (!focus || this.edges.length === 0) return;
     this.frame++;
-    // grow toward the target a couple per frame so figure building never hitches
+    // teleport (spawn, lesson start, replay seek): scatter everyone around the new spot
+    const jump = Math.hypot(focus.x - this.lastFocus.x, focus.z - this.lastFocus.z);
+    if (!(jump < 40)) {
+      for (const m of this.members) this.place(m, focus, 0);
+      this.seeded = false;
+    }
+    this.lastFocus.x = focus.x;
+    this.lastFocus.z = focus.z;
+    // grow toward the target a few per frame so figure building never hitches
+    // (new outfit cuts cost ~50 ms; past the shape cap a figure is cheap)
     if (this.members.length < this.target) {
-      for (let k = 0; k < 2 && this.members.length < this.target; k++) this.members.push(this.spawn(focus, this.seeded ? SPAWN_MIN : 0));
+      const t0 = performance.now();
+      for (let k = 0; k < 6 && this.members.length < this.target && (k === 0 || performance.now() - t0 < 6); k++) {
+        this.members.push(this.spawn(focus, this.seeded ? SPAWN_MIN : 0));
+      }
     } else this.seeded = true;
 
     for (let i = 0; i < this.members.length; i++) {
@@ -179,7 +192,7 @@ export class SidewalkCrowd {
     const rng = this.rng;
     let total = 0;
     for (const w of this.weights) total += w;
-    for (let tries = 0; tries < 40; tries++) {
+    for (let tries = 0; tries < 60; tries++) {
       let r = rng() * total;
       let e = this.edges[0];
       for (let k = 0; k < this.edges.length; k++) {
@@ -196,6 +209,9 @@ export class SidewalkCrowd {
       const smp = polylineAt(e.center, s);
       const d = Math.hypot(smp.point.x - focus.x, smp.point.z - focus.z);
       if (d < minR || d > SPAWN_MAX) continue;
+      // concentrate people where the player can see them: full density on the
+      // nearby block faces, thinning out with distance
+      if (tries < 30 && rng() > Math.exp(-(((Math.max(0, d - 35)) / 60) ** 2))) continue;
       m.edge = e;
       m.s = s;
       m.side = rng() < 0.5 ? 1 : -1;
