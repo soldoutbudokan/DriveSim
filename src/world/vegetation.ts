@@ -13,15 +13,18 @@
  */
 
 import * as THREE from 'three';
-import { mulberry32 } from '../core/math';
+import { mulberry32, nearestOnPolyline } from '../core/math';
 import type { CollisionWorld } from '../physics/collision';
-import { canvas, grassSet, surfaceMaterial, tex } from './materials';
+import type { EdgeKind, RoadNetwork } from './network';
+import { canvas, tex } from './materials';
+import { lawnMaterial, type GroundMode } from './veg/lawn';
 import { TreeField } from './veg/field';
 import { matureHeight, pickAutumn, pickHeight, pickSpecies, SIZE_CLASSES, sizeClassFor, SPECIES, type SpeciesId, type TreeContext } from './veg/species';
 
 export type { SpeciesId, TreeContext } from './veg/species';
 export { setVegetationWind } from './veg/foliage';
 export { TreeField } from './veg/field';
+export { lawnMaterial, LAWN_TILE, type GroundMode, type LawnOpts } from './veg/lawn';
 
 /**
  * Legacy kinds: 'maple' = any broadleaf street tree, species picked from the
@@ -114,6 +117,32 @@ export function buildTrees(spots: TreeSpot[], group: THREE.Group, collision: Col
     void field.ready.then(() => console.info(`[vegetation] all variants ready after ${(performance.now() - t0).toFixed(0)} ms`));
   }
   return field;
+}
+
+/**
+ * Street trees for the trunk positions the streetscape dressing returns
+ * (tree pits in the main-street furnishing zone, grass boulevards on
+ * residential streets): tags each with its context from the nearest edge
+ * kind — 'city' edges get downtown pit trees (honey locust / linden /
+ * ginkgo mix, small, uneven, some thin or saplings), residential edges get
+ * the big boulevard maples. Species, size and health are then picked by
+ * buildTrees.
+ */
+export function streetTreeSpots(net: RoadNetwork, pits: ReadonlyArray<{ x: number; z: number; y?: number }>): TreeSpot[] {
+  const out: TreeSpot[] = [];
+  for (const p of pits) {
+    let best: EdgeKind | null = null;
+    let bestD = Infinity;
+    for (const e of net.edgesNear(p.x, p.z)) {
+      const n = nearestOnPolyline(e.center, p);
+      if (n.dist < bestD) {
+        bestD = n.dist;
+        best = e.def.kind;
+      }
+    }
+    out.push({ x: p.x, z: p.z, y: p.y, context: best === 'city' ? 'downtown' : 'residential' });
+  }
+  return out;
 }
 
 /**
@@ -213,12 +242,28 @@ export function buildHedges(hedges: HedgeSpot[], bushes: Array<{ x: number; z: n
 /* ground                                                              */
 /* ------------------------------------------------------------------ */
 
-export function buildGround(group: THREE.Group): THREE.MeshStandardMaterial {
-  const mat = surfaceMaterial(grassSet(), {
-    rep: [2600 / 4, 2300 / 4],
-    macro: { scale: 55, strength: 0.22, tint: new THREE.Color(0x6e6a48), tintAmount: 0.45 },
-  });
-  const plane = new THREE.Mesh(new THREE.PlaneGeometry(2600, 2300, 1, 1), mat);
+export interface GroundOpts {
+  /** 'lawn' (default): park / yard grass. 'urban': dirt, gravel and sparse weedy grass. */
+  mode?: GroundMode;
+  /** 0..1 share of worn / bare patches. */
+  wear?: number;
+}
+
+/**
+ * The district's ground plane (2.6 × 2.3 km lawn under everything) plus the
+ * far rolling hills. Returns the ground material (its color / normalScale /
+ * roughness / map.repeat stay drivable, e.g. by the snow hook). For other
+ * lawn surfaces (parks, boulevards, yards) use lawnMaterial() on geometry
+ * with UVs in metres.
+ */
+export function buildGround(group: THREE.Group, opts: GroundOpts = {}): THREE.MeshStandardMaterial {
+  const mat = lawnMaterial({ mode: opts.mode, wear: opts.wear });
+  const W = 2600;
+  const D = 2300;
+  const geo = new THREE.PlaneGeometry(W, D, 1, 1);
+  const uv = geo.getAttribute('uv') as THREE.BufferAttribute;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * W, uv.getY(i) * D);
+  const plane = new THREE.Mesh(geo, mat);
   plane.rotation.x = -Math.PI / 2;
   plane.position.set(0, -0.05, -60);
   plane.receiveShadow = true;
