@@ -19,6 +19,8 @@ import { PARKING_BAYS, LOT_RECT, ZONES, STREETCAR_STOPS, STREETCAR_ROUTE } from 
 import { buildStreetcarOverhead, streetcarStopFlags } from './overhead';
 import { streetBladeTexture, type SignKind } from './textures';
 import { addDriveTest, addIndustrial, addMidrise, addSchool, addTower, buildHouses, buildingNight, finishBuildings, houseVariant, newBuildingContext, type HousePlacement } from './buildings';
+import { buildCity, PLAN } from './city/layout';
+import { cityNight } from './city/cityMaterial';
 import { buildGround, buildHedges, buildTrees, type HedgeSpot, type TreeSpot } from './vegetation';
 import { Furniture, furnitureNight, type FurnitureResult } from './furniture';
 import { tactileTexture } from './materials';
@@ -104,7 +106,24 @@ export function buildProps(net: RoadNetwork, collision: CollisionWorld, seed = 2
   const houses: HousePlacement[] = [];
   let towerIdx = 0;
 
+  // the new city fabric owns every planned block; the old generators keep the rest
+  const city = buildCity(collision, {
+    streetHalf,
+    houseSize: (v) => houseVariant(v),
+    pickHouse: (r, prev) => {
+      let v = Math.floor(r() * 6);
+      if (v === prev) v = (v + 1) % 6;
+      return v;
+    },
+  });
+  group.add(city.group);
+  for (const h of city.houses) houses.push({ x: h.x, z: h.z, heading: h.heading, variant: h.variant });
+  for (const t of city.yardTrees) treeSpots.push({ x: t.x, z: t.z, scale: 0.9 + rng() * 0.5 });
+  const colEdgeIdx = (x: number): number => colEdges.indexOf(x);
+  const rowEdgeIdx = (z: number): number => rowEdges.indexOf(z);
+
   for (const b of blocks) {
+    if (PLAN[`${colEdgeIdx(b.x0)},${rowEdgeIdx(b.z0)}`]) continue;
     const M = 24;
     const x0 = b.x0 + M;
     const x1 = b.x1 - M;
@@ -215,7 +234,20 @@ export function buildProps(net: RoadNetwork, collision: CollisionWorld, seed = 2
   for (const s of rb) treeSpots.push({ x: s.x, z: s.z, kind: 'maple', scale: s.scale });
   bushes.push({ x: 600, z: -150, s: 1.6 });
   // cull trees that landed on pavement
+  const inFootprint = (x: number, z: number): boolean => {
+    for (const f of city.footprints) {
+      const dx = x - f.x;
+      const dz = z - f.z;
+      const fx = Math.sin(f.heading);
+      const fz = Math.cos(f.heading);
+      const l = dx * fx + dz * fz;
+      const w = dx * fz - dz * fx;
+      if (Math.abs(l) < f.halfL + 1.2 && Math.abs(w) < f.halfW + 1.2) return true;
+    }
+    return false;
+  };
   const clear = treeSpots.filter((t) => {
+    if (inFootprint(t.x, t.z)) return false;
     for (const e of net.edgesNear(t.x, t.z)) {
       const n = nearestOnPolyline(e.center, t);
       const half = (n.lateral > 0 ? e.halfL : e.halfR) + SIDEWALK_W + 0.6;
@@ -514,6 +546,7 @@ export function buildProps(net: RoadNetwork, collision: CollisionWorld, seed = 2
 
   const setNight = (f: number): void => {
     buildingNight(f);
+    cityNight(f);
     furnitureNight(furnRes, f);
     TESTOV.setNight(f);
     void buildings;

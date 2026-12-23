@@ -1,12 +1,20 @@
 /**
- * Day/night cycle: sun/moon position + intensity, sky palettes (zenith,
- * horizon, fog), hemisphere light, and the night factor that drives
- * streetlights, building windows and auto-headlights. The SkyDome reads the
- * palette to paint the atmosphere; the engine feeds the lights.
+ * Day/night cycle over downtown Toronto in early October.
+ *
+ * The sun follows the real solar path for the city (see render/solar.ts) and
+ * everything it lights is derived from one physically based sky model
+ * (render/atmosphere.ts): the colour and strength of direct sunlight after it
+ * crosses the air, the sky the dome paints, the horizon colours that tint the
+ * distance haze, and the ambient light. Night is a dim, light-polluted city
+ * sky (muddy navy overhead, sodium-orange glow on the horizon) with moonlight.
+ *
+ * The night factor drives streetlights, windows and auto-headlights.
  */
 
 import * as THREE from 'three';
-import { clamp01, lerp, TAU } from '../core/math';
+import { clamp01, lerp } from '../core/math';
+import { sunAt, makeSunState } from '../render/solar';
+import { skyColor, sunlightColor, horizonReference } from '../render/atmosphere';
 
 export interface Palette {
   zenith: THREE.Color;
@@ -19,61 +27,83 @@ export interface Palette {
   hemiIntensity: number;
 }
 
-const P = (zenith: number, horizon: number, fog: number, sun: number, si: number, hs: number, hg: number, hi: number): Palette => ({
-  zenith: new THREE.Color(zenith),
-  horizon: new THREE.Color(horizon),
-  fog: new THREE.Color(fog),
-  sunColor: new THREE.Color(sun),
-  sunIntensity: si,
-  hemiSky: new THREE.Color(hs),
-  hemiGround: new THREE.Color(hg),
-  hemiIntensity: hi,
-});
+/** Engine irradiance of the sun above the atmosphere (scene-linear units). */
+export const SUN_E = 3.4;
 
-// keyed by hour
-const KEYS: Array<{ h: number; p: Palette }> = [
-  { h: 0, p: P(0x05070f, 0x0d1220, 0x0b0f18, 0x223355, 0.0, 0x141c30, 0x0c0f16, 0.26) },
-  { h: 5, p: P(0x0a1128, 0x2a2a44, 0x1b1c2c, 0x554466, 0.0, 0x1d2638, 0x12141c, 0.34) },
-  { h: 6.5, p: P(0x3a5a9c, 0xe8a070, 0xc9927c, 0xffb070, 1.3, 0x8a7d96, 0x4a4544, 0.6) },
-  { h: 9, p: P(0x2f6fd0, 0xc0d6ec, 0xb7cadf, 0xfff0d8, 2.6, 0xbfd6ff, 0x55624f, 0.85) },
-  { h: 13, p: P(0x2a66c8, 0xc6dbf0, 0xbfd3e6, 0xffefdc, 3.0, 0xcfe0ff, 0x5d6a55, 0.95) },
-  { h: 17.5, p: P(0x3466b8, 0xd9c8b0, 0xc6bcb2, 0xffe2b8, 2.1, 0xb8c8ea, 0x575f4e, 0.85) },
-  { h: 19.5, p: P(0x2a3468, 0xf08a48, 0x9a6a6a, 0xff9a55, 0.9, 0x6a6a8a, 0x3a3633, 0.55) },
-  { h: 21, p: P(0x080c22, 0x2a2440, 0x1c1c2c, 0x445577, 0.05, 0x222d44, 0x14161e, 0.34) },
-  { h: 24, p: P(0x05070f, 0x0d1220, 0x0b0f18, 0x223355, 0.0, 0x141c30, 0x0c0f16, 0.26) },
-];
+type V3 = [number, number, number];
+
+const NIGHT_ZENITH = new THREE.Color(0x0b0e17);
+const NIGHT_HORIZON = new THREE.Color(0x2a211f); // HPS sky glow
+const NIGHT_HEMI_SKY = new THREE.Color(0x1c2436);
+const NIGHT_HEMI_GROUND = new THREE.Color(0x1a1612);
+const OVERCAST_TINT = new THREE.Color(0xc4cad0);
+
+function smooth(e0: number, e1: number, x: number): number {
+  const t = clamp01((x - e0) / (e1 - e0));
+  return t * t * (3 - 2 * t);
+}
 
 export class SkySystem {
-  /** Hour of day 0..24. */
-  hour = 13.5;
+  /** Local clock hour 0..24 (EDT). */
+  hour = 15.25;
   /** Sim-hours advanced per real second when cycling (0 = fixed). */
   cycleSpeed = 0;
   nightFactor = 0;
-  /** Current sun / moon world positions (updated every frame). */
+  /** 0..1 cloud dimming from the weather (rain/fog/snow overcast). */
+  overcast = 0;
+  /** Current sun / moon world positions (updated every frame, around the player). */
   readonly sunPos = new THREE.Vector3();
   readonly moonPos = new THREE.Vector3();
+  /** Unit vector toward the sun. */
+  readonly sunDir = new THREE.Vector3(0, 1, 0);
+  readonly moonDir = new THREE.Vector3();
+  sunAltitudeDeg = 45;
+  /** Horizon haze colours toward / across / away from the sun (scene-linear, include night glow). */
+  readonly fogSun = new THREE.Color();
+  readonly fogSide = new THREE.Color();
+  readonly fogAway = new THREE.Color();
+  /** Ground-level direct sunlight (colour × intensity) used by the clouds. */
+  readonly sunLight = new THREE.Color();
+  /** Weight of the night sky (city glow, stars) in the dome. */
+  nightSky = 0;
+  /**
+   * Twilight adaptation: below the horizon the clear sky's radiance falls
+   * ~10x every few degrees, but eyes (and cameras) adapt, so dusk still reads
+   * as a luminous blue sky with a glowing west. The sky (and the ambient it
+   * provides) is scaled up to a perceived-brightness curve; direct lights and
+   * streetlights are not.
+   */
+  skyGain = 1;
+  /** SUN_E × skyGain: what the dome multiplies the sky table by. */
+  skyScale = SUN_E;
 
-  private current: Palette = KEYS[4].p;
-  private tmp = {
+  private sun = makeSunState();
+  private lastKey = '';
+  private readonly cur: Palette = {
     zenith: new THREE.Color(),
     horizon: new THREE.Color(),
     fog: new THREE.Color(),
-    sun: new THREE.Color(),
-    hs: new THREE.Color(),
-    hg: new THREE.Color(),
+    sunColor: new THREE.Color(),
+    sunIntensity: 0,
+    hemiSky: new THREE.Color(),
+    hemiGround: new THREE.Color(),
+    hemiIntensity: 0,
   };
+  private v: V3 = [0, 0, 0];
+  private c: V3 = [0, 0, 0];
+  private tmp = new THREE.Color();
 
   get palette(): Palette {
-    return this.current;
+    return this.cur;
   }
 
   setPreset(preset: 'day' | 'dusk' | 'night' | 'dawn' | 'cycle'): void {
     this.cycleSpeed = 0;
     switch (preset) {
-      case 'day': this.hour = 13.5; break;
-      case 'dusk': this.hour = 19.2; break;
+      case 'day': this.hour = 15.25; break; // sun ~34° up in the south-west
+      case 'dusk': this.hour = 19.1; break; // ~3° below the horizon, glow in the west
       case 'night': this.hour = 22.5; break;
-      case 'dawn': this.hour = 6.6; break;
+      case 'dawn': this.hour = 7.2; break; // just before sunrise
       case 'cycle':
         this.hour = 10;
         this.cycleSpeed = 24 / (60 * 14); // full day in ~14 minutes
@@ -81,33 +111,77 @@ export class SkySystem {
     }
   }
 
-  private paletteAt(h: number): void {
-    let a = KEYS[0];
-    let b = KEYS[KEYS.length - 1];
-    for (let i = 0; i < KEYS.length - 1; i++) {
-      if (h >= KEYS[i].h && h <= KEYS[i + 1].h) {
-        a = KEYS[i];
-        b = KEYS[i + 1];
-        break;
-      }
-    }
-    const t = b.h === a.h ? 0 : (h - a.h) / (b.h - a.h);
-    this.tmp.zenith.lerpColors(a.p.zenith, b.p.zenith, t);
-    this.tmp.horizon.lerpColors(a.p.horizon, b.p.horizon, t);
-    this.tmp.fog.lerpColors(a.p.fog, b.p.fog, t);
-    this.tmp.sun.lerpColors(a.p.sunColor, b.p.sunColor, t);
-    this.tmp.hs.lerpColors(a.p.hemiSky, b.p.hemiSky, t);
-    this.tmp.hg.lerpColors(a.p.hemiGround, b.p.hemiGround, t);
-    this.current = {
-      zenith: this.tmp.zenith,
-      horizon: this.tmp.horizon,
-      fog: this.tmp.fog,
-      sunColor: this.tmp.sun,
-      sunIntensity: lerp(a.p.sunIntensity, b.p.sunIntensity, t),
-      hemiSky: this.tmp.hs,
-      hemiGround: this.tmp.hg,
-      hemiIntensity: lerp(a.p.hemiIntensity, b.p.hemiIntensity, t),
+  /** Recompute the light/sky colours for the current sun (cheap; skipped when nothing moved). */
+  private recompute(): void {
+    const s = sunAt(this.hour, this.sun);
+    this.sunDir.set(s.dir.x, s.dir.y, s.dir.z);
+    this.sunAltitudeDeg = s.altitudeDeg;
+    const sd: V3 = [s.dir.x, s.dir.y, s.dir.z];
+    const alt = s.altitudeDeg;
+    const oc = this.overcast;
+    const p = this.cur;
+
+    // night weight: streetlights come on around sunset, full night by -7°
+    this.nightFactor = smooth(3, -7, alt);
+    this.nightSky = smooth(1, -9, alt);
+
+    // twilight adaptation (see skyGain)
+    const refY = horizonReference(sd[1]) * SUN_E;
+    const target = alt >= 8 ? refY : alt >= 0 ? lerp(0.16, refY, smooth(0, 8, alt)) : alt >= -3 ? lerp(0.09, 0.16, (alt + 3) / 3) : alt >= -6 ? lerp(0.035, 0.09, (alt + 6) / 3) : lerp(0.006, 0.035, clamp01((alt + 10) / 4));
+    this.skyGain = Math.min(600, Math.max(1, target / Math.max(refY, 1e-9)));
+    this.skyScale = SUN_E * this.skyGain;
+
+    // direct sun
+    sunlightColor(sd, this.c);
+    const lumT = 0.2126 * this.c[0] + 0.7152 * this.c[1] + 0.0722 * this.c[2];
+    const disc = smooth(-0.9, 0.6, alt); // the disc sinking below the horizon
+    const sunI = SUN_E * lumT * disc * (1 - 0.93 * oc);
+    if (lumT > 1e-6) p.sunColor.setRGB(this.c[0] / lumT, this.c[1] / lumT, this.c[2] / lumT);
+    p.sunIntensity = sunI;
+    this.sunLight.copy(p.sunColor).multiplyScalar(sunI);
+
+    // sky colours at a few directions (sky model is relative to the sun's azimuth)
+    const dir = (elDeg: number, azDeg: number): V3 => {
+      const e = (elDeg * Math.PI) / 180;
+      const a = (azDeg * Math.PI) / 180;
+      // sun azimuth frame: rotate (cos a, ·, sin a) by the sun's horizontal direction
+      const h = Math.hypot(sd[0], sd[2]) || 1;
+      const sx = sd[0] / h;
+      const sz = sd[2] / h;
+      const x = Math.cos(a);
+      const z = Math.sin(a);
+      this.v[0] = (x * sx - z * sz) * Math.cos(e);
+      this.v[1] = Math.sin(e);
+      this.v[2] = (x * sz + z * sx) * Math.cos(e);
+      return this.v;
     };
+    const set = (out: THREE.Color, elDeg: number, azDeg: number, nightMix: THREE.Color): void => {
+      skyColor(dir(elDeg, azDeg), sd, this.c);
+      const k = this.skyScale;
+      out.setRGB(this.c[0] * k, this.c[1] * k, this.c[2] * k);
+      // overcast: a flat grey at a fraction of the clear horizon brightness
+      if (oc > 0) {
+        const l = 0.2126 * out.r + 0.7152 * out.g + 0.0722 * out.b;
+        this.tmp.copy(OVERCAST_TINT).multiplyScalar((l * 0.55 + 0.002) / 0.58);
+        out.lerp(this.tmp, Math.min(1, oc * 1.4));
+      }
+      out.r += nightMix.r * this.nightSky;
+      out.g += nightMix.g * this.nightSky;
+      out.b += nightMix.b * this.nightSky;
+    };
+    set(this.fogSun, 2, 0, NIGHT_HORIZON);
+    set(this.fogSide, 2, 90, NIGHT_HORIZON);
+    set(this.fogAway, 2, 180, NIGHT_HORIZON);
+    set(p.zenith, 90, 0, NIGHT_ZENITH);
+    set(p.horizon, 6, 90, NIGHT_HORIZON);
+    p.fog.copy(this.fogSide).lerp(this.fogAway, 0.5);
+
+    // ambient: the sky dome's environment map carries most of it by day;
+    // the hemisphere light is a small fill (and the main fill at night)
+    const day = 1 - this.nightFactor;
+    p.hemiSky.copy(p.zenith).lerp(p.horizon, 0.5).lerp(NIGHT_HEMI_SKY, this.nightFactor);
+    p.hemiGround.setRGB(0.36, 0.33, 0.29).multiplyScalar(0.05 + 0.3 * day).lerp(NIGHT_HEMI_GROUND, this.nightFactor);
+    p.hemiIntensity = lerp(0.42, 0.3, day) * (1 - 0.2 * oc);
   }
 
   update(
@@ -119,28 +193,26 @@ export class SkySystem {
     playerX: number,
     playerZ: number,
   ): void {
-    this.hour = (this.hour + this.cycleSpeed * dt) % 24;
-    this.paletteAt(this.hour);
-    const p = this.current;
+    this.hour = (this.hour + this.cycleSpeed * dt + 24) % 24;
+    const key = `${this.hour.toFixed(4)}|${this.overcast.toFixed(3)}`;
+    if (key !== this.lastKey) {
+      this.lastKey = key;
+      this.recompute();
+    }
+    const p = this.cur;
 
-    // sun path: angle over the day; elevation peaks at 13:00
-    const dayPhase = ((this.hour - 6.5) / 13) * Math.PI; // 0 at sunrise, π at sunset
-    const elev = Math.sin(Math.max(0.03, Math.min(Math.PI - 0.03, dayPhase)));
-    const azim = (this.hour / 24) * TAU + Math.PI * 0.5;
-    const r = 240;
-    this.sunPos.set(
-      playerX + Math.cos(azim) * r * (1 - elev * 0.4),
-      30 + elev * 260,
-      playerZ + Math.sin(azim) * r * (1 - elev * 0.4),
-    );
+    const r = 400;
+    this.sunPos.set(playerX + this.sunDir.x * r, this.sunDir.y * r, playerZ + this.sunDir.z * r);
     sun.position.copy(this.sunPos);
     sun.color.copy(p.sunColor);
     sun.intensity = p.sunIntensity;
-    sun.castShadow = p.sunIntensity > 0.15;
+    sun.castShadow = p.sunIntensity > 0.05;
 
-    this.nightFactor = clamp01(1 - p.sunIntensity / 1.2);
-    moon.intensity = this.nightFactor * 0.3;
-    this.moonPos.set(playerX - 140, 190, playerZ - 90);
+    // a waxing gibbous moon high in the south-east at night
+    this.moonDir.set(0.45, 0.62, 0.64).normalize();
+    moon.intensity = this.nightFactor * 0.22 * (1 - 0.8 * this.overcast);
+    moon.color.setRGB(0.62, 0.7, 0.9);
+    this.moonPos.set(playerX + this.moonDir.x * r, this.moonDir.y * r, playerZ + this.moonDir.z * r);
     moon.position.copy(this.moonPos);
     moon.target.position.set(playerX, 0, playerZ);
 
