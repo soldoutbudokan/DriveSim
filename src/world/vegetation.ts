@@ -1,146 +1,151 @@
 /**
- * Vegetation: trees built from a bark-textured trunk with branches and a
- * crown of alpha-tested leaf cards (several crossed + tilted planes so the
- * crown reads volumetric from every angle), two broadleaf species and a
- * spruce, instanced with per-tree scale/rotation/tint; plus hedges and
- * bushes for front yards, and the grass ground plane with macro variation
- * so the tile grid never shows.
+ * Vegetation: Toronto street trees, front-yard hedges and shrubs, and the
+ * lawn ground.
+ *
+ * Trees are procedurally grown per species (see veg/species.ts — honey
+ * locust, Norway and 'Crimson King' maple, silver maple, little-leaf
+ * linden, Freeman maple, ginkgo, red oak, blue spruce): branch skeletons
+ * with flared, bark-mapped trunks carrying leaf-spray cards drawn from a
+ * botanical leaf atlas, crown self-occlusion, translucency, wind, and a
+ * three-level LOD with seamless morphing. Species, size, health and
+ * early-October colour are picked per placement context following the
+ * City's street-tree inventory, so a block never reads as clones.
  */
 
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { mulberry32 } from '../core/math';
 import type { CollisionWorld } from '../physics/collision';
-import { normalizeAttrs } from './batch';
-import { barkSet, canvas, grassSet, leafCardTexture, surfaceMaterial, tex } from './materials';
+import { canvas, grassSet, surfaceMaterial, tex } from './materials';
+import { TreeField } from './veg/field';
+import { matureHeight, pickAutumn, pickHeight, pickSpecies, SIZE_CLASSES, sizeClassFor, SPECIES, type SpeciesId, type TreeContext } from './veg/species';
 
-export type TreeKind = 'maple' | 'oak' | 'spruce';
+export type { SpeciesId, TreeContext } from './veg/species';
+export { setVegetationWind } from './veg/foliage';
+export { TreeField } from './veg/field';
+
+/**
+ * Legacy kinds: 'maple' = any broadleaf street tree, species picked from the
+ * context mix; 'oak' = red oak; 'spruce' = Colorado blue spruce. Or name a
+ * species directly.
+ */
+export type TreeKind = 'maple' | 'oak' | 'spruce' | SpeciesId;
 
 export interface TreeSpot {
   x: number;
   z: number;
   kind?: TreeKind;
+  /** Legacy size multiplier on the species' mature height for its context. */
   scale?: number;
+  /** Placement context: drives species mix, size and health. Default 'residential'. */
+  context?: TreeContext;
+  /** Explicit height in metres (overrides scale). */
+  height?: number;
+  /** 0..1 foliage health multiplier (1 = full crown). */
+  health?: number;
+  /** 0..1 share of leaves already turned (default: species/season pick). */
+  autumn?: number;
+  /** Ground height (m). */
+  y?: number;
 }
 
-interface TreeVariant {
-  trunk: THREE.BufferGeometry;
-  crown: THREE.BufferGeometry;
-  kind: TreeKind;
-}
+const BROADLEAF_EXCLUDE: SpeciesId[] = ['blueSpruce'];
 
-const variants: TreeVariant[] = [];
-
-function leafCard(w: number, h: number, x: number, y: number, z: number, ry: number, rx: number, rz: number): THREE.BufferGeometry {
-  const g = new THREE.PlaneGeometry(w, h);
-  const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(1, 1, 1));
-  g.applyMatrix4(m);
-  return g;
-}
-
-function buildVariant(kind: TreeKind, seed: number): TreeVariant {
-  const rng = mulberry32(seed * 977 + 13);
-  const trunkParts: THREE.BufferGeometry[] = [];
-  const crownParts: THREE.BufferGeometry[] = [];
-  if (kind === 'spruce') {
-    const H = 9;
-    const trunk = new THREE.CylinderGeometry(0.1, 0.28, H * 0.6, 8);
-    trunk.translate(0, H * 0.3, 0);
-    trunkParts.push(trunk);
-    // stacked cone skirts with the needle texture
-    for (let i = 0; i < 4; i++) {
-      const y0 = 1.6 + i * 1.7;
-      const r = 2.6 - i * 0.5;
-      const cone = new THREE.ConeGeometry(r, 2.6, 10, 1, true);
-      cone.translate(0, y0 + 1.3, 0);
-      crownParts.push(cone);
-    }
-    const tip = new THREE.ConeGeometry(0.7, 2.0, 8, 1, true);
-    tip.translate(0, 8.5, 0);
-    crownParts.push(tip);
-  } else {
-    const H = kind === 'oak' ? 3.4 : 3.0;
-    const trunk = new THREE.CylinderGeometry(0.16, 0.3, H, 8);
-    trunk.translate(0, H / 2, 0);
-    trunkParts.push(trunk);
-    // three main branches leaning out
-    for (let i = 0; i < 3; i++) {
-      const a = (i / 3) * Math.PI * 2 + rng() * 0.6;
-      const br = new THREE.CylinderGeometry(0.06, 0.12, 2.4, 6);
-      br.translate(0, 1.2, 0);
-      br.rotateZ(0.55 + rng() * 0.2);
-      br.rotateY(a);
-      br.translate(0, H - 0.3, 0);
-      trunkParts.push(br);
-    }
-    // crown cards: 3 vertical crossed cards + 4 tilted cards at varying heights
-    const R = kind === 'oak' ? 3.4 : 3.0;
-    const cy = H + R * 0.55;
-    for (let i = 0; i < 3; i++) {
-      const a = (i / 3) * Math.PI + rng() * 0.3;
-      crownParts.push(leafCard(R * 2, R * 1.7, (rng() - 0.5) * 0.4, cy, (rng() - 0.5) * 0.4, a, 0, 0));
-    }
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2 + rng();
-      const tilt = 0.9 + rng() * 0.5;
-      crownParts.push(leafCard(R * 1.6, R * 1.4, Math.cos(a) * R * 0.3, cy + (rng() - 0.3) * R * 0.5, Math.sin(a) * R * 0.3, a, tilt, 0));
-    }
-    // a horizontal cap card so the top isn't a hole from above
-    crownParts.push(leafCard(R * 1.7, R * 1.7, 0, cy + R * 0.6, 0, rng() * Math.PI, Math.PI / 2, 0));
+function speciesFor(s: TreeSpot, ctx: TreeContext, rng: () => number): SpeciesId {
+  const k = s.kind;
+  if (k === 'oak') return 'redOak';
+  if (k === 'spruce') return 'blueSpruce';
+  if (k && k !== 'maple') return k;
+  for (let i = 0; i < 8; i++) {
+    const id = pickSpecies(ctx, rng);
+    if (!BROADLEAF_EXCLUDE.includes(id)) return id;
   }
-  return {
-    trunk: mergeGeometries(trunkParts.map(normalizeAttrs), false)!,
-    crown: mergeGeometries(crownParts.map(normalizeAttrs), false)!,
-    kind,
-  };
+  return 'norwayMaple';
 }
 
-function getVariants(): TreeVariant[] {
-  if (variants.length) return variants;
-  variants.push(buildVariant('maple', 1), buildVariant('maple', 2), buildVariant('oak', 3), buildVariant('oak', 4), buildVariant('spruce', 5));
-  return variants;
-}
-
-export function buildTrees(spots: TreeSpot[], group: THREE.Group, collision: CollisionWorld, rng: () => number): void {
-  const vars = getVariants();
-  const bark = surfaceMaterial(barkSet());
-  const leafMats: Record<TreeKind, THREE.MeshStandardMaterial> = {
-    maple: new THREE.MeshStandardMaterial({ map: leafCardTexture('maple'), alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.9, color: 0xffffff }),
-    oak: new THREE.MeshStandardMaterial({ map: leafCardTexture('oak'), alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.9, color: 0xffffff }),
-    spruce: new THREE.MeshStandardMaterial({ map: leafCardTexture('spruce'), alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.9, color: 0xffffff }),
-  };
-  // assign a variant to each spot
-  const buckets: TreeSpot[][] = vars.map(() => []);
+/**
+ * Plant trees. Returns the TreeField (an Object3D already added to `group`)
+ * whose LODs update automatically per camera.
+ */
+export function buildTrees(spots: TreeSpot[], group: THREE.Group, collision: CollisionWorld, rng: () => number): TreeField {
+  const t0 = performance.now();
+  const field = new TreeField();
   for (const s of spots) {
-    const kind = s.kind ?? (rng() < 0.15 ? 'spruce' : rng() < 0.55 ? 'maple' : 'oak');
-    const options = vars.map((v, i) => (v.kind === kind ? i : -1)).filter((i) => i >= 0);
-    buckets[options[Math.floor(rng() * options.length)]].push(s);
-  }
-  const m4 = new THREE.Matrix4();
-  const tint = new THREE.Color();
-  vars.forEach((v, vi) => {
-    const list = buckets[vi];
-    if (!list.length) return;
-    const trunks = new THREE.InstancedMesh(v.trunk, bark, list.length);
-    const crowns = new THREE.InstancedMesh(v.crown, leafMats[v.kind], list.length);
-    list.forEach((s, i) => {
-      const sc = (s.scale ?? 0.85 + rng() * 0.5) * (v.kind === 'spruce' ? 0.9 : 1);
-      const ry = rng() * Math.PI * 2;
-      m4.makeRotationY(ry).scale(new THREE.Vector3(sc, sc * (0.9 + rng() * 0.2), sc)).setPosition(s.x, 0, s.z);
-      trunks.setMatrixAt(i, m4);
-      crowns.setMatrixAt(i, m4);
-      tint.setHSL(0.24 + (rng() - 0.5) * 0.06, 0.45 + rng() * 0.2, 0.42 + rng() * 0.16);
-      crowns.setColorAt(i, tint);
-      if (Math.abs(s.z) < 700) collision.addCircle({ x: s.x, z: s.z, r: 0.3, tag: 'tree' });
+    const ctx = s.context ?? 'residential';
+    const id = speciesFor(s, ctx, rng);
+    const def = SPECIES[id];
+    let h: number;
+    if (s.height !== undefined) h = s.height;
+    else if (s.scale !== undefined) h = matureHeight(id, ctx) * s.scale * (0.88 + rng() * 0.24);
+    else h = pickHeight(id, ctx, rng);
+    h = Math.max(3, h);
+    const sc = sizeClassFor(h);
+    const variant = Math.floor(rng() * 3);
+    const pick = pickAutumn(def, rng);
+    const autumn = s.autumn ?? pick;
+    // downtown pit trees are often thin; honey locusts are already dropping
+    let density = def.density * (s.health ?? 1);
+    if (ctx === 'downtown') density *= rng() < 0.15 ? 0.5 + rng() * 0.2 : 0.78 + rng() * 0.22;
+    else density *= rng() < 0.08 ? 0.6 + rng() * 0.2 : 0.88 + rng() * 0.12;
+    if (id === 'honeyLocust') density *= 1 - autumn * 0.35;
+    const lean = (ctx === 'downtown' ? 0.05 : 0.025) * rng();
+    const scale = h / SIZE_CLASSES[sc];
+    field.addTree(id, sc, variant, {
+      x: s.x,
+      y: s.y ?? 0,
+      z: s.z,
+      rotY: rng() * Math.PI * 2,
+      scale,
+      lean,
+      leanDir: rng() * Math.PI * 2,
+      tint: rng() * 2 - 1,
+      autumn,
+      density: Math.max(0.2, Math.min(1, density)),
+      seed: rng(),
     });
-    trunks.castShadow = true;
-    crowns.castShadow = true;
-    trunks.receiveShadow = true;
-    trunks.instanceMatrix.needsUpdate = true;
-    crowns.instanceMatrix.needsUpdate = true;
-    if (crowns.instanceColor) crowns.instanceColor.needsUpdate = true;
-    group.add(trunks, crowns);
-  });
+    if (Math.abs(s.z) < 700) {
+      const r = (0.012 + def.dbhPerM * 0.5) * h * 0.9;
+      collision.addCircle({ x: s.x, z: s.z, r: Math.max(0.12, Math.min(0.6, r)), tag: 'tree' });
+    }
+  }
+  field.finish();
+  group.add(field);
+  if (import.meta.env.DEV) {
+    console.info(`[vegetation] ${spots.length} trees, ${field.stats().variants} variants, ${(performance.now() - t0).toFixed(0)} ms`);
+    void field.ready.then(() => console.info(`[vegetation] all variants ready after ${(performance.now() - t0).toFixed(0)} ms`));
+  }
+  return field;
+}
+
+/**
+ * Cheap trees for distant backdrops (hundreds to thousands): far-LOD
+ * geometry only, no shadows, no collision.
+ */
+export function buildFarTrees(spots: TreeSpot[], group: THREE.Group, seed = 99): TreeField {
+  const rng = mulberry32(seed);
+  const field = new TreeField({ minLod: 2, castShadow: false });
+  for (const s of spots) {
+    const ctx = s.context ?? 'park';
+    const id = speciesFor(s, ctx, rng);
+    const def = SPECIES[id];
+    const h = s.height ?? (s.scale !== undefined ? matureHeight(id, ctx) * s.scale : pickHeight(id, ctx, rng));
+    const sc = sizeClassFor(Math.max(3, h));
+    field.addTree(id, sc, Math.floor(rng() * 3), {
+      x: s.x,
+      y: s.y ?? 0,
+      z: s.z,
+      rotY: rng() * Math.PI * 2,
+      scale: h / SIZE_CLASSES[sc],
+      lean: 0.02 * rng(),
+      leanDir: rng() * 6.28,
+      tint: rng() * 2 - 1,
+      autumn: pickAutumn(def, rng),
+      density: def.density * (0.85 + rng() * 0.15),
+      seed: rng(),
+    });
+  }
+  field.finish();
+  group.add(field);
+  return field;
 }
 
 /* ------------------------------------------------------------------ */
