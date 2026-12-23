@@ -18,6 +18,9 @@ import { buildRogersCentre } from './far/rogers';
 import { buildSkyline, fillBlocks } from './far/towers';
 import { buildLake } from './far/water';
 import { buildWaterfront, lakeShoreZ } from './far/waterfront';
+import { buildBackdrop } from './backdrop';
+import { buildHighwayDressing } from './highway';
+import type { RoadNetwork } from './network';
 
 export interface LandmarksHandle {
   setNight(f: number): void;
@@ -83,4 +86,47 @@ export function buildLandmarks(group: THREE.Group, rng: () => number): Landmarks
 /** Deterministic default build for previews. */
 export function buildLandmarksDefault(group: THREE.Group): LandmarksHandle {
   return buildLandmarks(group, mulberry32(416));
+}
+
+/* ------------------------------------------------------------------ */
+/* one-call integration for the game world                             */
+/* ------------------------------------------------------------------ */
+
+export interface FarCityHandle {
+  /** Add this to the world group once. */
+  group: THREE.Group;
+  /** Night factor 0..1 (lit windows, tower LEDs, lake reflections, highway lights). */
+  setNight(f: number): void;
+  /** 0 = clear, 1 = overcast / rain: the lake goes from slate blue to steel grey. */
+  setOvercast(f: number): void;
+  update(dt: number, camPos: THREE.Vector3): void;
+}
+
+/**
+ * Builds everything outside the playable district in one call: Lake Ontario,
+ * the waterfront, Islands, CN Tower, Rogers Centre, the downtown skyline, the
+ * surrounding city fabric out to the far plane and the Highway 401 dressing.
+ * Deterministic (fixed seeds), no collision, nothing casts shadows except the
+ * 401 walls and poles.
+ */
+export function buildFarCity(net: RoadNetwork): FarCityHandle {
+  const group = new THREE.Group();
+  group.name = 'farCity';
+  const landmarks = buildLandmarks(group, mulberry32(416));
+  const backdrop = buildBackdrop(group, mulberry32(417), PLAY);
+  const highway = buildHighwayDressing(net, group, mulberry32(418));
+  return {
+    group,
+    setNight(f: number): void {
+      landmarks.setNight(f);
+      backdrop.setNight(f);
+      highway.setNight(f);
+    },
+    setOvercast(f: number): void {
+      landmarks.setOvercast(f);
+    },
+    update(dt: number, camPos: THREE.Vector3): void {
+      landmarks.update(dt, camPos);
+    },
+  };
 }
