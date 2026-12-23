@@ -273,6 +273,64 @@ export function dressBlockFace(furn: Furniture, opts: BlockFaceOpts): BlockFaceR
 }
 
 /* ------------------------------------------------------------------ */
+/* whole-network dressing                                              */
+/* ------------------------------------------------------------------ */
+
+export interface DressNetworkOpts {
+  /** Skip an edge entirely (e.g. edges whose frontage is a park or the DriveTest lot). */
+  skipEdge?: (edge: EdgeRT) => boolean;
+  /**
+   * Which side of a residential edge carries the wooden hydro poles (their
+   * cobra heads light that side, so dressBlockFace adds no lights there).
+   * Default: side -1, matching props.ts' hydro-pole loop.
+   */
+  hydroSide?: (edge: EdgeRT) => 1 | -1 | 0;
+  /** Residential edges with a Bike Share station (by edge id). */
+  bikeShareEdges?: Set<string>;
+}
+
+/**
+ * Dress every 'city' (main street) and 'residential' edge, both sides, with
+ * dressBlockFace. Block faces stop short of each node: 14 m past a
+ * signalized node's centre beyond its paved radius (the signal corner
+ * hardware owns that), 4 m elsewhere. Returns every tree-pit trunk position
+ * (plant trees there — they sit in the furnishing zone, so do NOT run them
+ * through a "not on the sidewalk" filter) and the poles placed.
+ */
+export function dressNetwork(net: RoadNetwork, furn: Furniture, rng: () => number, opts: DressNetworkOpts = {}): BlockFaceResult {
+  const treePits: Array<{ x: number; z: number }> = [];
+  const poles: PoleRef[] = [];
+  const endGap = (n: NodeRT): number => {
+    if (n.edges.length <= 1) return 2;
+    return n.radius + SIDEWALK_W + (n.def.control === 'signal' ? 8 : 2);
+  };
+  for (const edge of net.edges.values()) {
+    const k = edge.def.kind;
+    if (k !== 'city' && k !== 'residential') continue;
+    if (opts.skipEdge?.(edge)) continue;
+    const s0 = endGap(net.node(edge.def.from));
+    const s1 = edge.len - endGap(net.node(edge.def.to));
+    if (s1 - s0 < 8) continue;
+    const hydro = k === 'residential' ? (opts.hydroSide?.(edge) ?? -1) : 0;
+    for (const side of [1, -1] as const) {
+      const r = dressBlockFace(furn, {
+        edge,
+        side,
+        s0,
+        s1,
+        kind: k === 'city' ? 'main' : 'residential',
+        rng,
+        lights: hydro !== side,
+        bikeShare: side === 1 && !!opts.bikeShareEdges?.has(edge.def.id),
+      });
+      treePits.push(...r.treePits);
+      poles.push(...r.poles);
+    }
+  }
+  return { treePits, poles };
+}
+
+/* ------------------------------------------------------------------ */
 /* street-name blades at corners                                       */
 /* ------------------------------------------------------------------ */
 
