@@ -71,6 +71,7 @@ function rimFinishFor(seed: number): RimFinish {
 let carSeq = 1;
 
 const aoCache = new Map<string, THREE.Mesh>();
+const NO_SHADOW = new THREE.MeshDepthMaterial({ alphaTest: 2 });
 
 /**
  * Ground-contact occlusion: a soft dark footprint under the car (sky light
@@ -97,7 +98,7 @@ function contactShadow(L: number, W: number, axles: readonly number[], track: nu
       const qx = Math.abs(x) - (W / 2 - r);
       const qz = Math.abs(z) - (L / 2 - r);
       const d = Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0) - r;
-      let a = 0.62 * Math.pow(1 - Math.min(1, Math.max(0, (d + 0.25) / 0.6)), 1.6);
+      let a = 0.58 * Math.pow(1 - Math.min(1, Math.max(0, (d + 0.25) / 0.55)), 1.6);
       // tire contact patches
       for (const az of axles) {
         const tx = Math.abs(x) - track;
@@ -105,9 +106,10 @@ function contactShadow(L: number, W: number, axles: readonly number[], track: nu
         const td = Math.hypot(tx / 0.16, tz / 0.32);
         a = Math.max(a, 0.85 * Math.max(0, 1 - td) ** 1.5);
       }
+      // alphaMap reads the green channel: store the occlusion as grey
       const k = (j * PX + i) * 4;
-      img.data[k] = img.data[k + 1] = img.data[k + 2] = 255;
-      img.data[k + 3] = Math.round(Math.min(1, a) * 255);
+      img.data[k] = img.data[k + 1] = img.data[k + 2] = Math.round(Math.min(1, a) * 255);
+      img.data[k + 3] = 255;
     }
   }
   g.putImageData(img, 0, 0);
@@ -131,6 +133,10 @@ function contactShadow(L: number, W: number, axles: readonly number[], track: nu
   m.position.y = 0.012;
   m.renderOrder = 1;
   m.name = 'contact-shadow';
+  // callers flag whole car trees castShadow = true: a depth material that
+  // discards every fragment keeps this ground plane out of the shadow maps
+  m.customDepthMaterial = NO_SHADOW;
+  m.customDistanceMaterial = NO_SHADOW;
   aoCache.set(key, m);
   return m.clone();
 }
@@ -317,6 +323,17 @@ function buildPassenger(kind: CarKind, design: Design, color: number): BuiltCar 
     }
   }
   return { root, chassis, wheels, frontWheels, lights, dims, kind, steeringWheel };
+}
+
+/**
+ * Build (and cache) the geometry, textures and lamp atlases of the given
+ * kinds up front — call during loading so the first spawn of each traffic
+ * kind does not hitch (passenger designs take ~0.2-0.5 s each on a laptop).
+ */
+export function prewarmCars(
+  kinds: CarKind[] = ['sedan', 'crossover', 'suv', 'hatch', 'taxi', 'minivan', 'pickup', 'van', 'truck', 'police', 'ambulance', 'schoolbus'],
+): void {
+  for (const k of kinds) buildCar(k, 0xeceeef);
 }
 
 export interface CarLightState {
