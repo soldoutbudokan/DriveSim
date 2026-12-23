@@ -120,7 +120,11 @@ export function makeDesign(t: Template): Design {
   const [cowlZ, cowlY] = t.cowl;
   const [headZ, headY] = t.header;
   const [reZ, reY] = t.roofEnd;
-  const [bbZ, bbY] = t.backBase;
+  const [bbZ0, bbY] = t.backBase;
+  // hatch / box: keep the glass base ahead of the tail lip so the tailgate
+  // face below the glass leans rearward (an undercut there folds the frit
+  // band's triangles inside out at the coarser LODs)
+  const bbZ = t.rear === 'notch' ? bbZ0 : Math.max(bbZ0, zR + t.tailSet + 0.015);
 
   /* ---- centreline top silhouette ---- */
   const top: CAnchor[] = [];

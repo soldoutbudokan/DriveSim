@@ -823,9 +823,10 @@ class Dresser {
         if (r === 0 || x !== 0) geoTris(this.box(0.25, 0.17, 0.09, 0.05, b * 0.8, 2), mat(x, floor + 0.93 + dy, zs - 0.27, -0.12), 'seat', solo);
       }
     }
-    // rear parcel shelf
+    // rear parcel shelf (notchbacks) / cargo cover ahead of a near-vertical hatch
     {
-      const zs = (s.backlight[0] + s.backlight[1]) / 2 - 0.12;
+      const [b0, b1] = s.backlight;
+      const zs = b1 - b0 < 0.3 ? Math.min(b0, b1) + 0.35 : (b0 + b1) / 2 - 0.12;
       const ys = s.belt.at(zs) - 0.03;
       const hw = this.shell.sideX(zs, ys) - 0.07;
       geoTris(this.box(hw * 2, 0.03, 0.36, 0.02, 0.008, 1), mat(0, ys, zs), 'cabin', solo);
@@ -868,11 +869,15 @@ class Dresser {
         const cy = (t[0][1] + t[1][1] + t[2][1]) / 3;
         if (cz < s.backlight[0] - 0.05 || cz > s.windshield[1] + 0.05) continue;
         if (cy < s.bulge.at(cz) + 0.05) continue;
+        // rear-facing (tailgate) pieces sit deeper: the coarse shell strays
+        // further from the fine skin there and would poke through the hatch glass
+        const nz = (t[0][5] + t[1][5] + t[2][5]) / 3;
+        const inset = nz < -0.5 ? 0.05 : 0.012;
         const nt = t.map((v) => {
           const a = new Float64Array(v);
-          a[0] -= v[3] * 0.012;
-          a[1] -= v[4] * 0.012;
-          a[2] -= v[5] * 0.012;
+          a[0] -= v[3] * inset;
+          a[1] -= v[4] * inset;
+          a[2] -= v[5] * inset;
           a[3] = -v[3];
           a[4] = -v[4];
           a[5] = -v[5];
