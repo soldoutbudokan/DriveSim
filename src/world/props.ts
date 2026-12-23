@@ -15,8 +15,7 @@ import { mulberry32, polylineAt, nearestOnPolyline, type V2 } from '../core/math
 import type { CollisionWorld, CircleCollider } from '../physics/collision';
 import { buildCar, type BuiltCar } from '../vehicle/carFactory';
 import { LANE_W, RoadNetwork, SIDEWALK_W, type EdgeRT } from './network';
-import { PARKING_BAYS, LOT_RECT, ZONES, STREETCAR_STOPS, STREETCAR_ROUTE } from './map';
-import { buildStreetcarOverhead, streetcarStopFlags } from './overhead';
+import { PARKING_BAYS, LOT_RECT, ZONES, STREETCAR_STOPS } from './map';
 import { streetBladeTexture, type SignKind } from './textures';
 import { addDriveTest, addIndustrial, addMidrise, addSchool, addTower, buildHouses, buildingNight, finishBuildings, houseVariant, newBuildingContext, type HousePlacement } from './buildings';
 import { buildCity, PLAN } from './city/layout';
@@ -299,7 +298,7 @@ export function buildProps(net: RoadNetwork, collision: CollisionWorld, seed = 2
         prev = pts;
       }
     }
-    if (edge.def.streetcar && edge.def.id === "__none__") {
+    if (edge.def.streetcar) {
       // catenary: paired poles + span wire + two contact wires along the tracks
       const H = 5.6;
       let prevL: V2 | null = null;
@@ -537,8 +536,6 @@ export function buildProps(net: RoadNetwork, collision: CollisionWorld, seed = 2
     }
   }
 
-  const TESTOV = buildStreetcarOverhead(net, STREETCAR_ROUTE, rng, { stopFlags: streetcarStopFlags(), collision, streetlights: 'staggered' });
-  group.add(TESTOV.group);
   mark('furniture-place');
   const furnRes: FurnitureResult = furn.finish(group);
   mark('furniture-merge');
@@ -548,7 +545,6 @@ export function buildProps(net: RoadNetwork, collision: CollisionWorld, seed = 2
     buildingNight(f);
     cityNight(f);
     furnitureNight(furnRes, f);
-    TESTOV.setNight(f);
     void buildings;
   };
 
