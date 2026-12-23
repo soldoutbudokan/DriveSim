@@ -154,7 +154,12 @@ function drawFaces(): HTMLCanvasElement {
 /** The single opaque material for people + bikes (see module doc). */
 export function peopleMaterial(): THREE.MeshStandardMaterial {
   if (shared) return shared;
-  const tex = new THREE.CanvasTexture(drawFaces());
+  // (headless tests have no canvas: faces fall back to plain skin)
+  const tex: THREE.Texture =
+    typeof document === 'undefined'
+      ? new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1)
+      : new THREE.CanvasTexture(drawFaces());
+  tex.needsUpdate = true;
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   tex.generateMipmaps = true;
@@ -235,7 +240,11 @@ function drawSpokes(blur: number, n: number): HTMLCanvasElement {
 export function spokeMaterials(): THREE.MeshStandardMaterial[] {
   if (spokeMats) return spokeMats;
   spokeMats = [0, 1].map((blur) => {
-    const tex = new THREE.CanvasTexture(drawSpokes(blur, 32));
+    const tex: THREE.Texture =
+      typeof document === 'undefined'
+        ? new THREE.DataTexture(new Uint8Array([176, 178, 182, 255]), 1, 1)
+        : new THREE.CanvasTexture(drawSpokes(blur, 32));
+    tex.needsUpdate = true;
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 4;
     const m = new THREE.MeshStandardMaterial({

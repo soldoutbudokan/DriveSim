@@ -14,7 +14,7 @@
 
 import * as THREE from 'three';
 import { B, buildBones, boneInverses } from './people/rig';
-import { randomLook, shapeKey, Region, type LookOpts, type PersonLook } from './people/look';
+import { randomLook, recolourLook, shapeKey, Region, type LookOpts, type PersonLook } from './people/look';
 import { buildShape, type PersonShape } from './people/body';
 import { PersonAnimator, type BikeFit } from './people/anim';
 import { peopleMaterial } from './people/material';
@@ -53,6 +53,17 @@ export interface Figure {
 }
 
 const shapeCache = new Map<string, PersonShape>();
+/** LOD switch distances (m) and the distance past which figures stop casting shadows. */
+const LOD1_DIST = 24;
+const LOD2_DIST = 58;
+const SHADOW_DIST = 70;
+/**
+ * Distinct pedestrian outfit cuts built per session. Each new cut costs
+ * ~50 ms of lofting; past the cap a new pedestrian reuses a built cut with
+ * fresh colours, skin and stature (see recolourLook), which is free.
+ */
+const PED_SHAPE_CAP = 28;
+const pedCuts: PersonLook[] = [];
 const _c = new THREE.Color();
 
 /** Fill a Uint16 colour buffer from a person's palette and the shape's per-vertex region/shade. */
@@ -153,12 +164,16 @@ export function buildPerson(look: PersonLook, seed = 1): Figure {
       return anim.stride(speed / scale) * scale;
     },
     setDistance(dist) {
-      const want = dist > 26 ? 1 : 0;
+      // LOD0 for close-ups, LOD1 through chase-camera range, LOD2 (a few
+      // hundred pixels of person at most) beyond; far figures stop casting
+      const want = dist > LOD2_DIST ? 2 : dist > LOD1_DIST ? 1 : 0;
       if (want !== lod) {
         meshes[lod].visible = false;
         meshes[want].visible = true;
         lod = want;
       }
+      const cast = dist < SHADOW_DIST;
+      if (meshes[lod].castShadow !== cast) for (const m of meshes) m.castShadow = cast;
     },
     setRain(on) {
       anim.rain = on;
@@ -174,6 +189,16 @@ export function buildPerson(look: PersonLook, seed = 1): Figure {
  */
 export function buildFigure(rng: () => number, scale = 1, opts: LookOpts = {}): Figure {
   void scale;
-  const look = randomLook(rng, opts);
+  let look = randomLook(rng, opts);
+  const plain = !opts.cyclist && !opts.delivery && opts.child === undefined;
+  if (plain && !shapeCache.has(shapeKey(look))) {
+    if (pedCuts.length >= PED_SHAPE_CAP) look = recolourLook(rng, pedCuts[Math.floor(rng() * pedCuts.length) % pedCuts.length]);
+    else pedCuts.push(look);
+  }
   return buildPerson(look, Math.floor(rng() * 1e6));
+}
+
+/** Number of distinct body/outfit geometries built so far (diagnostics). */
+export function builtShapeCount(): number {
+  return shapeCache.size;
 }

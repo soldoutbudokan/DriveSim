@@ -231,7 +231,7 @@ export function buildShape(look: PersonLook): PersonShape {
   const dims = bodyDims({ height: c.height, fem: c.fem, child: c.child, girth: c.girth });
   const out: ShapeLod[] = [];
   let meta = { armOut: 0.08, bulk: 0, longCoat: false };
-  for (const det of [1, 0.5]) {
+  for (const det of [1, 0.5, 0.25]) {
     const b = new BodyBuilder(dims, look, det);
     b.build();
     meta = { armOut: b.armOut, bulk: b.bulk, longCoat: b.longCoat };

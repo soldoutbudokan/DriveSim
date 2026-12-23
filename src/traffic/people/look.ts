@@ -155,7 +155,7 @@ const FLEECE: Array<[number, number]> = [
   [0x23304a, 2],
 ];
 const INNER: Array<[number, number]> = [
-  [0xd9d4c8, 3],
+  [0xd0cbbf, 3],
   [0x1f1f22, 3],
   [0x8a8b8e, 2],
   [0x2a3350, 2],
@@ -163,7 +163,7 @@ const INNER: Array<[number, number]> = [
   [0xb8a98c, 1.5],
   [0x46553f, 1],
   [0xa65a32, 0.7],
-  [0xe6e1d6, 1],
+  [0xd6d1c6, 1],
 ];
 const JEANS = [0x27344d, 0x2f4262, 0x3c5476, 0x5f7898, 0x1d1e22, 0x46484d];
 const CHINOS: Array<[number, number]> = [
@@ -177,7 +177,7 @@ const CHINOS: Array<[number, number]> = [
 const TROUSERS = [0x2a2b2f, 0x1b1b1e, 0x45464b, 0x222838, 0x5e5650];
 const SKIRT = [0x1c1c1f, 0x2a2b30, 0x8d6c4c, 0x3b2a2a, 0x34303c];
 const SNEAKER: Array<[number, number]> = [
-  [0xe3e0d8, 6],
+  [0xd9d6ce, 6],
   [0x1c1c1e, 4],
   [0x8c8e92, 2],
   [0x2b3348, 1],
@@ -344,7 +344,32 @@ export function randomLook(rng: Rng, o: LookOpts = {}): PersonLook {
   const glasses = rng() < (isChild ? 0.12 : 0.3);
   const gloves = rng() < 0.07;
   const face = (fem ? 1 : 0) + (glasses ? 2 : 0);
+  return finishLook(rng, { fem, child, height, girth, outer, inner, bottom, shoe, hair, hat, bag, prop, beard, scarf, glasses, gloves, face }, false);
+}
 
+/** The geometry-defining part of a look (everything but colours and gait personality). */
+type LookBuild = Omit<PersonLook, 'colors' | 'armSwing' | 'idle'>;
+
+/**
+ * Same outfit cut as `t` (so the same cached geometry), new person: fresh
+ * colours, skin, hair colour and stature. Lets a crowd reuse a small pool
+ * of built shapes while every member still looks different.
+ */
+export function recolourLook(rng: Rng, t: PersonLook): PersonLook {
+  let height = t.fem ? 1.63 + gauss(rng) * 0.065 : 1.76 + gauss(rng) * 0.07;
+  height = t.child > 0 ? 1.45 - t.child * 0.32 + (rng() - 0.5) * 0.06 : Math.min(1.95, Math.max(1.55, height));
+  const { colors: _c, armSwing: _a, idle: _i, ...build } = t;
+  void _c;
+  void _a;
+  void _i;
+  return finishLook(rng, { ...build, height }, true);
+}
+
+/** Colours + gait personality for a built look. `keepHair` stops the bald→buzz swap (shape must not change). */
+function finishLook(rng: Rng, b: LookBuild, keepHair: boolean): PersonLook {
+  const { fem, child, height, girth, outer, inner, bottom, shoe, hat, bag, prop, beard, scarf, glasses, gloves, face } = b;
+  let hair = b.hair;
+  const isChild = child > 0;
   // ---- colours ----
   const skin = pickW(rng, SKIN);
   const darkSkin = SKIN.findIndex((s) => s[0] === skin) >= 6;
@@ -353,7 +378,7 @@ export function randomLook(rng: Rng, o: LookOpts = {}): PersonLook {
   if (age > 0.82) hairCol = pick(rng, HAIR_GREY);
   else if (darkSkin) hairCol = pick(rng, HAIR_DARK);
   else hairCol = pickW(rng, [[pick(rng, HAIR_DARK), 5], [pick(rng, HAIR_BROWN), 4], [pick(rng, HAIR_LIGHT), 1.6], [pick(rng, HAIR_RED), 0.4]]);
-  if (hair === 'bald' && age < 0.4 && rng() < 0.5) hair = 'buzz';
+  if (!keepHair && hair === 'bald' && age < 0.4 && rng() < 0.5) hair = 'buzz';
 
   const outerCol =
     outer === 'puffer' || outer === 'pufferLong'
@@ -390,7 +415,7 @@ export function randomLook(rng: Rng, o: LookOpts = {}): PersonLook {
               : pick(rng, TROUSERS);
   const shoeCol = shoe === 'sneaker' || shoe === 'runner' ? pickW(rng, SNEAKER) : pickW(rng, BOOT);
   const soleCol =
-    shoe === 'sneaker' ? (shoeCol === 0x1c1c1e && rng() < 0.5 ? 0x1c1c1e : 0xe8e5dc) : shoe === 'runner' ? pick(rng, [0xe2dfd6, 0x2a2a2c, 0xd8d3c5]) : shoe === 'chelsea' ? 0x2a2522 : 0x1e1c1b;
+    shoe === 'sneaker' ? (shoeCol === 0x1c1c1e && rng() < 0.5 ? 0x1c1c1e : 0xdcd9d0) : shoe === 'runner' ? pick(rng, [0xe2dfd6, 0x2a2a2c, 0xd8d3c5]) : shoe === 'chelsea' ? 0x2a2522 : 0x1e1c1b;
   const hatCol = hat === 'cap' ? pickW(rng, CAP) : hat === 'helmet' ? pick(rng, [0x1c1c1e, 0x1c1c1e, 0xdedbd4, 0x5c5f64, 0x2a4a7a, 0xa0302a]) : pickW(rng, TOQUE);
   let bagCol = bag === 'tote' ? pickW(rng, TOTE) : pickW(rng, BACKPACK);
   let bagTrim = bag === 'backpack' && rng() < 0.3 ? 0x7a5a3a : 0x1e1e20;
