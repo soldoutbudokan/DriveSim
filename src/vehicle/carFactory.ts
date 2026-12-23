@@ -59,6 +59,7 @@ const FINISH: Record<number, PaintFinish> = {
   0x141518: 'solid', // solid black
   0x1b1d21: 'metallic', // Crystal Black Pearl
   0xb01e23: 'solid', // red
+  0x858a8c: 'solid', // Cement / Nardo-style solid grey
 };
 
 /** Rim style per colour family (cheap variety). */
@@ -159,6 +160,8 @@ function buildPassenger(kind: CarKind, design: Design, color: number): BuiltCar 
   const chassis = new THREE.Group();
   root.add(chassis);
 
+  // commercial vans and cube vans are overwhelmingly fleet white
+  if ((kind === 'van' || kind === 'truck') && rng() < 0.75) color = 0xeceeef;
   const fleet = kind === 'taxi' || kind === 'police' || kind === 'ambulance' ? livery(kind, design) : null;
   const finish = fleet ? 'solid' : (FINISH[color] ?? 'metallic');
   const paint = fleet ? carPaint(0xf3f3f1, 'solid', gapTexture(design), fleet.map) : carPaint(color, finish, gapTexture(design));

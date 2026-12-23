@@ -382,7 +382,7 @@ export function wheelGeometry(spec: WheelSpec, res: ShellRes, finish: RimFinish 
   const key = `${spec.R}|${spec.w}|${spec.rim}|${spec.spokes}|${spec.style}|${res}|${finish}|${redCaliper}`;
   const hit = cache.get(key);
   if (hit) return hit;
-  const seg = res === 'hero' ? 40 : res === 'lod0' ? 18 : 12;
+  const seg = res === 'hero' ? 32 : res === 'lod0' ? 18 : 12;
   const curveSeg = res === 'hero' ? 4 : res === 'lod0' ? 2 : 1;
   const parts: THREE.BufferGeometry[] = [];
   parts.push(clean(tireGeo(spec, seg, res === 'hero')));
