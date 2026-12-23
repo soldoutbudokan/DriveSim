@@ -1,0 +1,553 @@
+/**
+ * The city's single procedural building material.
+ *
+ * Every building surface (brick in common bond, painted brick, ashlar stone,
+ * precast, stucco, paint, metal, roofing, siding, canvas, signs, murals and
+ * three kinds of glass) is generated in the fragment shader from metre UVs
+ * and a per-vertex surface code (see Surf in builder.ts). Patterns are
+ * analytic, so they never tile, have true scale at any distance and fade to
+ * their average colour before they can alias.
+ *
+ * Glass is opaque: the room behind it is ray-cast in the shader ("interior
+ * mapping") — walls, floor, ceiling, blinds and curtains for flats; shelves
+ * and lit ceilings for shops; ceiling light grids for office floors — and
+ * added as emitted light behind a Fresnel-weighted reflection of the sky.
+ */
+
+import * as THREE from 'three';
+
+export const cityUniforms = {
+  /** 0 = day, 1 = full night (more rooms lit, signs on). */
+  uCityNight: { value: 0 },
+  /** Radiance scale for daylight reaching interiors (follows the sky). */
+  uInteriorDay: { value: 0.07 },
+  uSignAtlas: { value: null as THREE.Texture | null },
+  uSignGrid: { value: new THREE.Vector2(4, 32) },
+  /** World direction toward the sun and its strength (0 at night). */
+  uCitySun: { value: new THREE.Vector3(-0.69, 0.56, 0.45) },
+  uCitySunI: { value: 1.0 },
+};
+
+const HEADER = /* glsl */ `
+uniform float uCityNight;
+uniform float uInteriorDay;
+uniform sampler2D uSignAtlas;
+uniform vec2 uSignGrid;
+uniform vec3 uCitySun;
+uniform float uCitySunI;
+varying vec3 vTint;
+flat varying vec4 vSurfF;
+varying vec3 vCityPos;
+varying vec3 vCityNrm;
+varying vec2 vCityUv;
+
+float ch12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+vec2 ch22(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.xx + p3.yz) * p3.zy);
+}
+float cnoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(ch12(i), ch12(i + vec2(1.0, 0.0)), u.x), mix(ch12(i + vec2(0.0, 1.0)), ch12(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+float cfbm(vec2 p) {
+  float a = 0.5;
+  float s = 0.0;
+  for (int i = 0; i < 4; i++) {
+    s += a * cnoise(p);
+    p = p * 2.03 + vec2(1.7, 9.2);
+    a *= 0.5;
+  }
+  return s;
+}
+vec3 lin(vec3 c) { return pow(c, vec3(2.2)); }
+
+/* ---- brick (common bond: a header course every sixth) ---- */
+const float COURSE = 0.0667;
+const float MORTAR = 0.010;
+// height (1 on brick faces, 0 in the joints) and the brick id
+float brickH(vec2 uv, float fw, out vec2 id) {
+  float row = floor(uv.y / COURSE);
+  float header = step(5.0, mod(row, 6.0));
+  float L = mix(0.21, 0.105, header);
+  float off = mix(mod(row, 2.0) * 0.5 * L, 0.25 * L, header);
+  float x = uv.x + off + ch12(vec2(row, 3.1)) * 0.0; // keep vertical joints aligned per bond
+  id = vec2(floor(x / L), row);
+  float fx = fract(x / L) * L;
+  float fy = fract(uv.y / COURSE) * COURSE;
+  float e = min(min(fx, L - fx), min(fy, COURSE - fy));
+  float w = max(fw * 0.7, 0.0008);
+  return smoothstep(MORTAR * 0.5 - w, MORTAR * 0.5 + w, e);
+}
+
+/* ---- ashlar stone ---- */
+float stoneH(vec2 uv, float course, float fw, out vec2 id) {
+  float row = floor(uv.y / course);
+  float L = course * (1.6 + 1.4 * ch12(vec2(row, 7.7)));
+  float off = ch12(vec2(row, 1.3)) * L;
+  float x = uv.x + off;
+  id = vec2(floor(x / L), row);
+  float fx = fract(x / L) * L;
+  float fy = fract(uv.y / course) * course;
+  float e = min(min(fx, L - fx), min(fy, course - fy));
+  float w = max(fw * 0.7, 0.0008);
+  return smoothstep(0.003 - w, 0.003 + w, e);
+}
+
+/* ---- interior mapping ---- */
+// p: point on the glass in window space (metres from the glass's bottom-left)
+// rd: ray in window space (x along, y up, z into the room)
+// room: x0, x1, y0 (floor), y1 (ceiling); depth d
+vec3 roomColor(vec2 p, vec3 rd, vec4 room, float depth, float seed, float kind, float lit, out float hitZ) {
+  rd.z = max(rd.z, 0.02);
+  float tx = rd.x > 0.0 ? (room.y - p.x) / rd.x : (room.x - p.x) / min(rd.x, -1e-4);
+  float ty = rd.y > 0.0 ? (room.w - p.y) / rd.y : (room.z - p.y) / min(rd.y, -1e-4);
+  float tz = depth / rd.z;
+  float t = min(min(tx, ty), tz);
+  vec3 h = vec3(p, 0.0) + rd * t;
+  hitZ = h.z;
+  // furniture / counter plane part-way into the room
+  float zc = kind > 0.5 && kind < 1.5 ? depth * (0.45 + 0.2 * ch12(vec2(seed, 2.2))) : 1.2 + 1.6 * ch12(vec2(seed, 2.2));
+  float tm = zc / rd.z;
+  vec3 hm = vec3(p, 0.0) + rd * tm;
+  float xc = mix(room.x, room.y, 0.25 + 0.5 * ch12(vec2(seed, 4.4)));
+  float wc = (room.y - room.x) * (0.18 + 0.25 * ch12(vec2(seed, 6.6)));
+  float hcm = kind > 0.5 && kind < 1.5 ? 1.05 : 0.55 + 0.4 * ch12(vec2(seed, 8.8));
+  bool furn = tm < t && hm.y - room.z < hcm && abs(hm.x - xc) < wc && kind < 1.5;
+  float r1 = ch12(vec2(seed, 1.7));
+  float r2 = ch12(vec2(seed, 5.3));
+  float r3 = ch12(vec2(seed, 9.1));
+  // palettes (linear)
+  vec3 wallC = mix(vec3(0.62, 0.58, 0.52), vec3(0.72, 0.7, 0.66), r1);
+  if (r2 > 0.8) wallC = mix(vec3(0.55, 0.6, 0.62), vec3(0.6, 0.5, 0.4), r3);
+  vec3 floorC = r3 > 0.5 ? vec3(0.22, 0.12, 0.06) : vec3(0.18, 0.17, 0.16);
+  vec3 ceilC = vec3(0.78, 0.77, 0.74);
+  vec3 c;
+  float shade;
+  if (kind > 1.5) {
+    // office floor: grey carpet, white ceiling with light panels, partitions
+    wallC = vec3(0.55, 0.56, 0.57);
+    floorC = vec3(0.12, 0.13, 0.14);
+  }
+  if (t == tz) {
+    c = wallC;
+    // furniture / doorway silhouettes on the back wall
+    float fx = fract(h.x / 3.1 + r1);
+    if (h.y - room.z < 0.8 + r2 * 0.9 && fx < 0.45) c *= 0.35 + r3 * 0.3;
+    if (kind > 0.5 && kind < 1.5) {
+      // shop: shelving with goods
+      float sh = fract((h.y - room.z) / 0.42);
+      float goods = ch12(floor(vec2(h.x / 0.18, (h.y - room.z) / 0.42)) + seed);
+      vec3 gc = mix(vec3(0.5, 0.15, 0.1), vec3(0.15, 0.3, 0.5), goods) * (0.4 + goods);
+      if (h.y - room.z < 2.1) c = mix(gc, vec3(0.6), step(0.85, sh));
+    }
+    shade = 0.55;
+  } else if (t == ty) {
+    if (rd.y > 0.0) {
+      c = ceilC;
+      shade = 0.7;
+      if (kind > 1.5 || kind > 0.5) {
+        // light panels
+        vec2 q = fract(vec2(h.x / 2.4, h.z / 1.8));
+        float panel = step(0.25, q.x) * step(q.x, 0.75) * step(0.3, q.y) * step(q.y, 0.7);
+        c = mix(c, vec3(4.0) * (lit + 0.1), panel);
+      }
+    } else {
+      c = floorC;
+      shade = 0.95;
+      // a rug / desk shadow
+      if (kind < 0.5 && abs(h.x - (room.x + room.y) * 0.5) < 0.9 && h.z > 1.0 && h.z < 2.6) c *= vec3(1.4, 0.8, 0.7) * (0.6 + r2);
+    }
+  } else {
+    c = wallC * 0.85;
+    shade = 0.65;
+    if (kind > 0.5 && kind < 1.5 && h.y - room.z < 2.2) {
+      float sh = fract((h.y - room.z) / 0.4);
+      float goods = ch12(floor(vec2(h.z / 0.22, (h.y - room.z) / 0.4)) + seed);
+      vec3 gc = mix(vec3(0.55, 0.2, 0.12), vec3(0.2, 0.32, 0.45), goods) * (0.35 + goods * 0.8);
+      c = mix(gc, vec3(0.55), step(0.86, sh));
+    }
+    // a picture frame or door on the side wall
+    if (abs(h.z - depth * 0.5) < 0.4 && h.y - room.z > 1.2 && h.y - room.z < 1.9) c = mix(vec3(0.3, 0.2, 0.15), vec3(0.2, 0.3, 0.4), r3);
+  }
+  if (furn) {
+    c = kind > 0.5 ? mix(vec3(0.35, 0.3, 0.25), vec3(0.12, 0.12, 0.13), ch12(vec2(seed, 3.3))) : mix(vec3(0.3, 0.22, 0.16), vec3(0.25, 0.28, 0.32), ch12(vec2(seed, 5.5)));
+    if (hm.y - room.z > hcm - 0.06) c *= 1.4;
+    h = hm;
+    shade = 0.6;
+  }
+  // daylight falls off away from the window; artificial light where lit
+  float day = uInteriorDay * shade * (0.35 + 0.65 * exp(-h.z / 2.2));
+  vec3 warm = kind > 1.5 ? vec3(0.95, 0.97, 1.0) : mix(vec3(1.0, 0.72, 0.42), vec3(1.0, 0.86, 0.66), r2);
+  float lamp = lit * (kind > 1.5 ? 0.5 : (kind > 0.5 ? 0.42 : 0.4)) * (0.6 + 0.4 * exp(-h.z / 3.5));
+  return c * (day + lamp * warm);
+}
+
+struct CitySurf {
+  vec3 albedo;
+  float rough;
+  float metal;
+  float h;
+  vec3 emit;
+  float glass;
+  vec3 f0;
+};
+`;
+
+const EVAL = /* glsl */ `
+CitySurf evalCity(vec2 uv, vec2 duvx, vec2 duvy, float fw, out vec2 dh) {
+  CitySurf s;
+  s.albedo = vec3(0.5);
+  s.rough = 0.85;
+  s.metal = 0.0;
+  s.h = 0.0;
+  s.emit = vec3(0.0);
+  s.glass = 0.0;
+  s.f0 = vec3(0.04);
+  dh = vec2(0.0);
+  int type = int(vSurfF.x + 0.5);
+  float seed = vSurfF.y;
+  float p1 = vSurfF.z;
+  float p2 = vSurfF.w;
+  vec3 tint = vTint;
+  vec3 wp = vCityPos;
+  // world-space macro variation, shared by every opaque surface
+  float macro = cfbm(vec2(wp.x + wp.z, wp.y * 1.3) * 0.21 + seed);
+  float streak = cnoise(vec2((wp.x - wp.z) * 2.3, wp.y * 0.12 + seed));
+  if (type == 0 || type == 1 || type == 18) {
+    vec2 id;
+    float detail = 1.0 - smoothstep(0.012, 0.045, fw);
+    float m = brickH(uv, fw, id);
+    vec2 idx; vec2 idy;
+    float mx = brickH(uv + duvx, fw, idx);
+    float my = brickH(uv + duvy, fw, idy);
+    dh = vec2(mx - m, my - m) * 0.006 * detail;
+    float r = ch12(id + seed * 13.1);
+    float r2 = ch12(id * 1.7 + seed * 3.3 + 11.0);
+    vec3 mortar = vec3(0.5, 0.47, 0.42) * (0.85 + 0.15 * macro);
+    if (type == 0 || type == 18) {
+      vec3 b = tint * (0.8 + 0.36 * r);
+      b = mix(b, b * vec3(1.1, 0.9, 0.82), r2 * 0.45);
+      if (r2 > 0.93) b *= 0.62; // clinkers
+      vec3 avg = mix(tint * 0.98, mortar, 0.19);
+      s.albedo = mix(avg, mix(mortar, b, m), detail);
+      s.rough = mix(0.95, 0.86, m);
+    } else {
+      vec3 b = tint * (0.96 + 0.06 * r);
+      float peel = smoothstep(0.52, 0.56, cfbm(uv * 1.7 + seed) * (p2 / 160.0));
+      vec3 under = vec3(0.32, 0.12, 0.08) * (0.8 + 0.36 * r);
+      vec3 painted = mix(b * 0.86, b, m);
+      s.albedo = mix(tint * 0.97, mix(painted, mix(mortar, under, m), peel), detail);
+      s.rough = mix(0.62, 0.88, peel);
+    }
+    s.albedo *= 0.92 + 0.16 * macro;
+    s.albedo *= 1.0 - 0.12 * smoothstep(0.55, 0.85, streak) * (1.0 - step(0.5, float(type)));
+    if (type == 18) {
+      // faded painted ghost sign over the brick
+      vec2 gs = vec2(p1, p2) * 0.1;
+      vec2 q = clamp(uv / gs, 0.0, 1.0);
+      vec2 cellSz = 1.0 / uSignGrid;
+      vec2 base = vec2(mod(seed, uSignGrid.x), floor(seed / uSignGrid.x)) * cellSz;
+      vec2 st = vec2(base.x + q.x * cellSz.x, 1.0 - (base.y + (1.0 - q.y) * cellSz.y));
+      vec3 gc = lin(texture2D(uSignAtlas, st).rgb);
+      gc = mix(vec3(dot(gc, vec3(0.3, 0.55, 0.15))), gc, 0.45);
+      float erode = smoothstep(0.35, 0.6, cfbm(uv * 1.3 + seed) + 0.25 * m);
+      s.albedo = mix(s.albedo, gc * 0.85 + 0.06, 0.62 * erode);
+    }
+  } else if (type == 2) {
+    vec2 id;
+    float course = max(p1, 10.0) / 50.0;
+    float m = stoneH(uv, course, fw, id);
+    vec2 idx; vec2 idy;
+    float mx = stoneH(uv + duvx, course, fw, idx);
+    float my = stoneH(uv + duvy, course, fw, idy);
+    float detail = 1.0 - smoothstep(0.004, 0.02, fw);
+    float tool = cnoise(uv * 38.0) * 0.5 + cnoise(uv * 9.0) * 0.5;
+    dh = vec2(mx - m, my - m) * 0.004 * detail;
+    float r = ch12(id + seed);
+    s.albedo = tint * (0.93 + 0.1 * r) * (0.9 + 0.12 * tool) * mix(1.0, 0.8, (1.0 - m) * detail);
+    s.albedo *= 0.9 + 0.18 * macro;
+    s.albedo *= 1.0 - 0.14 * smoothstep(0.5, 0.85, streak);
+    s.rough = 0.82;
+  } else if (type == 3 || type == 13) {
+    float n = cfbm(uv * 3.0 + seed);
+    float fine = cnoise(uv * 41.0);
+    s.albedo = tint * (0.88 + 0.2 * n) * (0.95 + 0.06 * fine);
+    if (p1 > 0.0) {
+      // panel joints every p1/10 m
+      float pw = p1 / 10.0;
+      float jx = abs(fract(uv.x / pw + 0.5) - 0.5) * pw;
+      float jy = abs(fract(uv.y / (pw * 0.75) + 0.5) - 0.5) * pw * 0.75;
+      float j = 1.0 - smoothstep(0.006, 0.006 + fw, min(jx, jy));
+      s.albedo *= 1.0 - 0.35 * j;
+    }
+    s.albedo *= 1.0 - 0.18 * smoothstep(0.45, 0.85, streak);
+    s.rough = type == 13 ? 0.92 : 0.78;
+  } else if (type == 4) {
+    float n = cfbm(uv * 6.0 + seed);
+    s.albedo = tint * (0.9 + 0.16 * n) * (0.92 + 0.16 * macro);
+    s.albedo *= 1.0 - 0.15 * smoothstep(0.5, 0.85, streak);
+    s.rough = 0.93;
+    s.h = n;
+  } else if (type == 5) {
+    float n = cnoise(uv * vec2(3.0, 40.0) + seed);
+    s.albedo = tint * (0.95 + 0.06 * n) * (0.94 + 0.1 * macro);
+    s.rough = 0.48 + 0.12 * macro;
+  } else if (type == 6) {
+    float n = cnoise(uv * 12.0 + seed);
+    s.albedo = tint * (0.92 + 0.1 * n);
+    s.metal = 0.85;
+    s.rough = 0.32 + 0.12 * n + 0.15 * step(128.0, p1);
+  } else if (type == 7) {
+    float n = cnoise(uv * 45.0) * 0.6 + cfbm(uv * 0.8) * 0.4;
+    s.albedo = tint * (0.7 + 0.5 * n);
+    s.rough = 0.95;
+  } else if (type == 8 || type == 9) {
+    s.glass = 1.0;
+    s.albedo = vec3(0.0);
+    s.rough = 0.03 + 0.03 * cnoise(uv * 3.0 + seed);
+    // window space
+    vec3 V = normalize(cameraPosition - wp);
+    vec3 N = normalize(vCityNrm);
+    vec3 T = cross(vec3(0.0, 1.0, 0.0), N); T = dot(T, T) > 1e-6 ? normalize(T) : vec3(1.0, 0.0, 0.0);
+    vec3 rdW = -V;
+    vec3 rd = vec3(dot(rdW, T), rdW.y, dot(rdW, -N));
+    vec2 size = vec2(p1, p2) * 0.025;
+    // stable per-window seed from the glass origin
+    vec3 org = wp - T * uv.x - vec3(0.0, uv.y, 0.0);
+    float ws = ch12(floor(org.xz * 2.0) + floor(org.y * 0.5) * 17.0 + seed);
+    float ws2 = ch12(vec2(ws * 91.0, seed));
+    bool shop = type == 9;
+    float kind = shop ? 1.0 : 0.0;
+    vec4 room = shop
+      ? vec4(-0.2, size.x + 0.2, -0.45, size.y + 0.9)
+      : vec4(-0.4 - ws * 1.3, size.x + 0.4 + ws2 * 1.3, -0.8, size.y + 0.35);
+    float depth = shop ? 7.0 + ws * 6.0 : 3.2 + ws2 * 2.2;
+    float litP = shop ? 1.0 : mix(0.05, 0.42, uCityNight);
+    float lit = step(ws2, litP) * (shop ? (0.8 + 0.2 * uCityNight) : 1.0);
+    float hz;
+    vec3 inside = roomColor(uv, rd, room, depth, ws * 255.0, kind, lit, hz);
+    // blinds / shades and curtains (flats only)
+    if (!shop) {
+      float blind = ws < 0.35 ? 0.0 : (ws < 0.55 ? 1.0 : ws2 * 0.85);
+      float by = size.y * (1.0 - blind);
+      if (uv.y > by) {
+        float slat = 0.75 + 0.25 * smoothstep(0.3, 0.5, abs(fract(uv.y / 0.03) - 0.5)) * (1.0 - smoothstep(0.004, 0.012, fw));
+        vec3 bc = mix(vec3(0.62, 0.6, 0.55), vec3(0.45, 0.42, 0.38), ws2);
+        float sunOn = max(dot(N, uCitySun), 0.0) * uCitySunI;
+        inside = bc * slat * (uInteriorDay * 1.6 + sunOn * 0.22 + lit * 0.5 * vec3(1.0, 0.78, 0.5));
+      }
+      float cw = ws2 > 0.6 ? 0.22 : 0.0;
+      float cx = abs(uv.x / size.x - 0.5) * 2.0;
+      if (cx > 1.0 - cw * 2.0) {
+        vec3 cc = mix(vec3(0.5, 0.42, 0.36), vec3(0.35, 0.38, 0.45), ws) * (0.85 + 0.15 * sin(uv.x * 40.0));
+        float sunOn2 = max(dot(N, uCitySun), 0.0) * uCitySunI;
+        inside = cc * (uInteriorDay * 1.2 + sunOn2 * 0.12 + lit * 0.35 * vec3(1.0, 0.75, 0.5));
+      }
+    } else {
+      // shop window decals and an OPEN sign glow near the bottom corner
+      if (uv.y < 0.25) inside *= 0.5;
+    }
+    float NdV = clamp(dot(N, V), 0.0, 1.0);
+    float F = 0.04 + 0.96 * pow(1.0 - NdV, 5.0);
+    s.emit = inside * (1.0 - F) * 0.92;
+    // old panes are never perfectly flat or coplanar: tilt each one a little
+    vec2 tilt = (vec2(ws, ws2) - 0.5) * 0.035 + vec2(0.0, 0.012 * sin(uv.x * 3.0 + ws * 6.0));
+    dh = vec2(dot(tilt, duvx), dot(tilt, duvy));
+    s.f0 = vec3(0.045);
+    // a little dirt / dust film on the glass
+    s.albedo = vec3(0.012) * (0.5 + cnoise(uv * 4.0));
+  } else if (type == 10) {
+    // curtain wall: mullion grid, slab-edge bands, spandrels and office floors
+    bool office = p1 >= 128.0;
+    float mw = max(mod(p1, 128.0), 16.0) / 20.0;
+    float fh = max(p2, 100.0) / 50.0;
+    vec2 cell = floor(vec2(uv.x / mw, uv.y / fh));
+    vec2 f = vec2(uv.x - cell.x * mw, uv.y - cell.y * fh);
+    float r = ch12(cell + seed * 7.0);
+    float bs = ch12(vec2(seed, 3.0));
+    float slabH = 0.22 + 0.18 * ch12(vec2(seed, 4.0));
+    vec3 slabC = bs < 0.4 ? vec3(0.72, 0.73, 0.72) : (bs < 0.75 ? vec3(0.42, 0.45, 0.47) : vec3(0.06, 0.07, 0.08));
+    float mull = 0.045;
+    float aa = max(fw, 0.002);
+    float inMull = 1.0 - smoothstep(mull - aa, mull + aa, min(f.x, mw - f.x));
+    float inSlab = 1.0 - smoothstep(slabH - aa, slabH + aa, f.y);
+    float spandrelFrac = ch12(vec2(seed, 6.0)) * 0.45;
+    float pattern = ch12(vec2(seed, 8.0));
+    float isSpandrel = pattern < 0.5 ? step(r, spandrelFrac) : step(fh - 0.55, f.y) * step(0.5, spandrelFrac * 2.0);
+    vec3 V = normalize(cameraPosition - wp);
+    vec3 N = normalize(vCityNrm);
+    float NdV = clamp(dot(N, V), 0.0, 1.0);
+    float F = 0.08 + 0.92 * pow(1.0 - NdV, 5.0);
+    if (inSlab > 0.5) {
+      s.albedo = slabC * (0.9 + 0.1 * macro);
+      s.rough = 0.45;
+      s.metal = 0.3;
+    } else if (inMull > 0.5) {
+      s.albedo = bs < 0.5 ? vec3(0.45, 0.47, 0.49) : vec3(0.08, 0.09, 0.1);
+      s.metal = 0.8;
+      s.rough = 0.35;
+    } else if (isSpandrel > 0.5) {
+      s.glass = 1.0;
+      s.albedo = tint * 0.06;
+      s.rough = 0.06;
+      s.f0 = mix(vec3(0.06), tint * 0.4 + 0.05, 0.6);
+    } else {
+      s.glass = 1.0;
+      s.albedo = vec3(0.0);
+      s.rough = 0.035 + 0.02 * r;
+      s.f0 = mix(vec3(0.05), tint * 0.3 + 0.04, 0.5);
+      vec3 T = cross(vec3(0.0, 1.0, 0.0), N); T = dot(T, T) > 1e-6 ? normalize(T) : vec3(1.0, 0.0, 0.0);
+      vec3 rdW = -V;
+      vec3 rd = vec3(dot(rdW, T), rdW.y, dot(rdW, -N));
+      float roomW = mw * (2.0 + floor(ch12(vec2(seed, 9.0)) * 3.0));
+      float rx = floor(uv.x / roomW);
+      float rs = ch12(vec2(rx, cell.y) + seed * 3.0);
+      float litP = office ? mix(0.75, 0.55, uCityNight) : mix(0.04, 0.4, uCityNight);
+      float lit = step(rs, litP);
+      vec2 p = vec2(uv.x - rx * roomW, f.y - slabH);
+      vec4 room = vec4(0.0, roomW, -0.05, fh - slabH - 0.35);
+      float hz;
+      vec3 inside = roomColor(p, rd, room, office ? 9.0 : 4.5, rs * 255.0, office ? 2.0 : 0.0, lit, hz);
+      if (!office) {
+        float blind = rs < 0.4 ? 0.0 : (rs < 0.55 ? 1.0 : ch12(vec2(rs, 2.0)) * 0.7);
+        if (p.y > (fh - slabH) * (1.0 - blind)) inside = vec3(0.6, 0.58, 0.54) * (uInteriorDay * 1.4 + lit * 0.45 * vec3(1.0, 0.8, 0.55));
+      }
+      // tinted glass absorbs on the way in and out
+      s.emit = inside * tint * 1.6 * (1.0 - F);
+    }
+  } else if (type == 11) {
+    vec2 cellSz = 1.0 / uSignGrid;
+    float idx = seed;
+    vec2 base = vec2(mod(idx, uSignGrid.x), floor(idx / uSignGrid.x)) * cellSz;
+    vec2 q = clamp(uv, vec2(0.004, 0.02), vec2(0.996, 0.98));
+    vec2 st = vec2(base.x + q.x * cellSz.x, 1.0 - (base.y + (1.0 - q.y) * cellSz.y));
+    vec3 c = texture2D(uSignAtlas, st).rgb;
+    c = lin(c);
+    s.albedo = c * 0.9;
+    s.rough = 0.4;
+    float lit = step(0.5, p1) * uCityNight;
+    s.emit = c * lit * 2.2;
+  } else if (type == 12) {
+    float detail = 1.0 - smoothstep(0.002, 0.008, fw);
+    float weave = 0.94 + 0.06 * sin(uv.x * 900.0) * sin(uv.y * 900.0) * detail;
+    vec3 c = tint;
+    if (p1 > 0.0) {
+      float sw = p1 / 100.0;
+      float stripe = step(0.5, fract(uv.x / sw));
+      float aa = clamp(fw / sw * 2.0, 0.0, 1.0);
+      stripe = mix(stripe, 0.5, aa);
+      c = mix(c, vec3(0.75, 0.72, 0.66), stripe);
+    }
+    s.albedo = c * weave * (0.9 + 0.15 * macro);
+    s.rough = 0.88;
+  } else if (type == 14) {
+    float lap = 0.16;
+    float f = fract(uv.y / lap);
+    float detail = 1.0 - smoothstep(0.02, 0.06, fw);
+    float f2 = fract((uv.y + duvy.y) / lap);
+    float fx2 = fract((uv.y + duvx.y) / lap);
+    dh = vec2(fx2 - f, f2 - f) * 0.012 * detail;
+    s.albedo = tint * (0.9 + 0.1 * f) * (0.94 + 0.08 * macro);
+    s.rough = 0.55;
+  } else if (type == 15) {
+    s.glass = 1.0;
+    s.albedo = tint * 0.08;
+    s.rough = 0.1;
+    s.f0 = vec3(0.05);
+  } else if (type == 16) {
+    s.albedo = vec3(0.012);
+    s.rough = 0.95;
+  } else if (type == 17) {
+    s.albedo = tint * 0.4;
+    s.rough = 0.3;
+    s.emit = tint * uCityNight * 6.0;
+  }
+  // grime at grade and a damp band at the foot of walls
+  float foot = 1.0 - smoothstep(0.0, 0.7, wp.y);
+  if (s.glass < 0.5) s.albedo *= 1.0 - 0.22 * foot * (0.6 + 0.4 * macro);
+  return s;
+}
+
+vec3 cityPerturb(vec3 surf_pos, vec3 surf_norm, vec2 dHdxy, float faceDirection) {
+  vec3 vSigmaX = dFdx(surf_pos.xyz);
+  vec3 vSigmaY = dFdy(surf_pos.xyz);
+  vec3 vN = surf_norm;
+  vec3 R1 = cross(vSigmaY, vN);
+  vec3 R2 = cross(vN, vSigmaX);
+  float fDet = dot(vSigmaX, R1) * faceDirection;
+  if (dot(dHdxy, dHdxy) < 1e-14 || abs(fDet) < 1e-14) return surf_norm;
+  vec3 vGrad = sign(fDet) * (dHdxy.x * R1 + dHdxy.y * R2);
+  vec3 n = abs(fDet) * surf_norm - vGrad;
+  float l = length(n);
+  return l > 1e-12 ? n / l : surf_norm;
+}
+`;
+
+let shared: THREE.MeshStandardMaterial | null = null;
+
+export function cityMaterial(): THREE.MeshStandardMaterial {
+  if (shared) return shared;
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0 });
+  m.name = 'city';
+  m.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, cityUniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+attribute vec3 aTint;
+attribute vec4 aSurf;
+varying vec3 vTint;
+flat varying vec4 vSurfF;
+varying vec3 vCityPos;
+varying vec3 vCityNrm;
+varying vec2 vCityUv;`,
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+vTint = pow(aTint, vec3(2.2));
+vSurfF = aSurf;
+vCityUv = uv;
+vCityPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+vCityNrm = normalize(mat3(modelMatrix) * objectNormal);`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\n${HEADER}\n${EVAL}`)
+      .replace(
+        '#include <map_fragment>',
+        `vec2 cUv = vCityUv;
+vec2 cdx = dFdx(cUv);
+vec2 cdy = dFdy(cUv);
+float cfw = max(length(cdx), length(cdy));
+vec2 cDh;
+CitySurf cs = evalCity(cUv, cdx, cdy, cfw, cDh);
+diffuseColor.rgb = cs.albedo;`,
+      )
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = cs.rough;')
+      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = cs.metal;')
+      .replace('#include <normal_fragment_maps>', 'normal = cityPerturb( - vViewPosition, normal, cDh, faceDirection );')
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += cs.emit;')
+      .replace(
+        '#include <lights_physical_fragment>',
+        `#include <lights_physical_fragment>
+if (cs.glass > 0.5) { material.specularColor = cs.f0; material.specularF90 = 1.0; }`,
+      );
+  };
+  m.customProgramCacheKey = () => 'city-v1';
+  shared = m;
+  return m;
+}
+
+/** Night factor hook (0 day … 1 night), same convention as buildingNight. */
+export function cityNight(f: number): void {
+  cityUniforms.uCityNight.value = f;
+}
