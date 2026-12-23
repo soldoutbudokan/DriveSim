@@ -127,8 +127,8 @@ export function canadaPostSideRect(): AtlasRect {
     g.lineWidth = 6;
     g.strokeStyle = '#d3241b';
     g.stroke();
-    g.font = `700 ${w * 0.13}px ${SANS}`;
-    g.fillText('POSTES CANADA', w / 2, h * 0.66);
+    g.font = `700 ${w * 0.105}px ${SANS}`;
+    g.fillText('POSTES CANADA', w / 2, h * 0.66, w * 0.92);
     g.fillText('POST', w / 2, h * 0.82);
   }, '#d3241b');
 }
