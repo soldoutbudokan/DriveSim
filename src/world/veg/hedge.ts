@@ -14,8 +14,7 @@
 
 import * as THREE from 'three';
 import { mulberry32 } from '../../core/math';
-import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { GeoBatch } from '../batch';
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { canvas, dataTex, normalFromHeight, tex } from '../materials';
 
 export interface HedgeSpot {
@@ -301,7 +300,7 @@ function sprigs(geo: THREE.BufferGeometry, count: number, rng: () => number, min
       const lift = 1.05 + b * 0.25;
       cols.push(ci[0] * lift, ci[1] * lift, ci[2] * lift);
       // light the card like the surface it springs from, tipped up a little
-      nrms.push(N.x * 0.8, N.y * 0.8 + 0.45, N.z * 0.8);
+      nrms.push(N.x, N.y + 0.15, N.z);
     }
     const o = k * 4;
     idx.push(o, o + 1, o + 2, o, o + 2, o + 3);
@@ -347,7 +346,7 @@ function hedgeGeometry(h: HedgeSpot, rng: () => number, kind: Shrub): { core: TH
   };
   sculpt(box, s, h.x, h.z);
   const area = L * Dp + L * H * 0.8;
-  const fringe = sprigs(box, Math.round(area * 9), rng, H * 0.45);
+  const fringe = sprigs(box, Math.round(area * 6), rng, H * 0.82);
   return { core: box, fringe };
 }
 
@@ -384,13 +383,15 @@ let mats: { core: THREE.MeshStandardMaterial; fringe: THREE.MeshStandardMaterial
 function hedgeMaterials(): { core: THREE.MeshStandardMaterial; fringe: THREE.MeshStandardMaterial } {
   if (mats) return mats;
   const t = foliageTextures();
-  const core = new THREE.MeshStandardMaterial({ map: t.map, normalMap: t.normal, vertexColors: true, roughness: 0.82, metalness: 0 });
+  // dense foliage sees little open sky: damp the env reflection
+  const core = new THREE.MeshStandardMaterial({ map: t.map, normalMap: t.normal, vertexColors: true, roughness: 0.85, metalness: 0, envMapIntensity: 0.6 });
   core.normalScale.set(1.3, 1.3);
   const fringe = new THREE.MeshStandardMaterial({
     map: t.sprig,
     vertexColors: true,
-    roughness: 0.8,
+    roughness: 0.88,
     metalness: 0,
+    envMapIntensity: 0.6,
     alphaTest: 0.45,
     alphaToCoverage: true,
     side: THREE.DoubleSide,
@@ -407,23 +408,55 @@ function bushKind(r: number): Shrub {
   return 'burningBush';
 }
 
+/** Merges transformed pieces per 400 m cell, keeping vertex colours (GeoBatch keeps only position / normal / uv). */
+class CellBatch {
+  private cells = new Map<string, THREE.BufferGeometry[]>();
+  private m = new THREE.Matrix4();
+  private q = new THREE.Quaternion();
+  private up = new THREE.Vector3(0, 1, 0);
+  private one = new THREE.Vector3(1, 1, 1);
+
+  add(g: THREE.BufferGeometry, x: number, z: number, ry: number): void {
+    const gg = g.index ? g.toNonIndexed() : g;
+    gg.applyMatrix4(this.m.compose(P.set(x, 0, z), this.q.setFromAxisAngle(this.up, ry), this.one));
+    const key = `${Math.floor(x / 400)},${Math.floor(z / 400)}`;
+    let arr = this.cells.get(key);
+    if (!arr) this.cells.set(key, (arr = []));
+    arr.push(gg);
+  }
+
+  build(mat: THREE.Material, group: THREE.Group, cast: boolean): void {
+    for (const arr of this.cells.values()) {
+      const g = mergeGeometries(arr, false);
+      if (!g) continue;
+      g.computeBoundingSphere();
+      const mesh = new THREE.Mesh(g, mat);
+      mesh.castShadow = cast;
+      mesh.receiveShadow = true;
+      mesh.matrixAutoUpdate = false;
+      group.add(mesh);
+    }
+    this.cells.clear();
+  }
+}
+
 export function buildHedgeMeshes(hedges: readonly HedgeSpot[], bushes: readonly BushSpot[], group: THREE.Group): void {
-  const coreB = new GeoBatch();
-  const fringeB = new GeoBatch();
+  const coreB = new CellBatch();
+  const fringeB = new CellBatch();
   for (const h of hedges) {
     const rng = mulberry32(Math.floor(h.x * 73.1 + h.z * 19.7) ^ 0x5bd1);
     const { core, fringe } = hedgeGeometry(h, rng, rng() < 0.85 ? 'cedar' : 'yew');
-    coreB.add('core', core, h.x, 0, h.z, h.heading);
-    if (fringe) fringeB.add('fringe', fringe, h.x, 0, h.z, h.heading);
+    coreB.add(core, h.x, h.z, h.heading);
+    if (fringe) fringeB.add(fringe, h.x, h.z, h.heading);
   }
   for (const b of bushes) {
     const rng = mulberry32(Math.floor(b.x * 51.3 + b.z * 37.9) ^ 0x2c1b);
     const { core, fringe } = bushGeometry(b, rng, bushKind(rng()));
     const ry = rng() * Math.PI * 2;
-    coreB.add('core', core, b.x, 0, b.z, ry);
-    if (fringe) fringeB.add('fringe', fringe, b.x, 0, b.z, ry);
+    coreB.add(core, b.x, b.z, ry);
+    if (fringe) fringeB.add(fringe, b.x, b.z, ry);
   }
   const m = hedgeMaterials();
-  coreB.build(new Map([['core', m.core]]), group, { shadows: true, receive: true });
-  fringeB.build(new Map([['fringe', m.fringe]]), group, { shadows: false, receive: true });
+  coreB.build(m.core, group, true);
+  fringeB.build(m.fringe, group, false);
 }
