@@ -185,10 +185,17 @@ registerPreview('overhead', ({ group, engine, onTick }) => {
   });
   group.add(ov.group);
   if (q().has('car')) {
+    // &car=<x>: an eastbound Flexity there; &carv=<m/s> drives it at a fixed 60 fps step
     const car = buildFlexity({});
     group.add(car.root);
-    car.setPose(straightTrack(Number(q().get('car')) || 40, TRACK_OFFSET, 1));
-    onTick((dt) => car.update(dt, { doorsOpen: false, braking: false }));
+    const x0 = Number(q().get('car')) || 40;
+    const v = Number(q().get('carv') ?? 0);
+    let n = 0;
+    car.setPose(straightTrack(x0, TRACK_OFFSET, 1));
+    onTick(() => {
+      if (v) car.setPose(straightTrack(x0 + (n++ * v) / 60, TRACK_OFFSET, 1));
+      car.update(1 / 60, { doorsOpen: false, braking: false });
+    });
   }
   // &drive=<m/s>: slide the street past the fixed camera at a steady 60 fps step (flicker checks)
   const drive = Number(q().get('drive') ?? 0);
