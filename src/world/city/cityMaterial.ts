@@ -329,7 +329,7 @@ vec3 roomColor(vec2 p, vec3 rd, vec4 room, float depth, float seed, float kind, 
   // night, so lamps read dimmer by day.
   float day = uInteriorDay * shade * (0.35 + 0.65 * exp(-h.z / 2.2));
   float lamp = lit * lampL * mix(0.36, 1.0, uCityNight) * (0.6 + 0.4 * exp(-h.z / 3.5));
-  return c * (day + lamp * lampC) + glow * mix(0.5, 1.0, uCityNight);
+  return c * (day + lamp * lampC) + glow * mix(0.22, 1.0, uCityNight);
 }
 
 struct CitySurf {
