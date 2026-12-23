@@ -318,6 +318,38 @@ interface SharedMats {
   signs: Map<string, THREE.MeshStandardMaterial>;
 }
 
+/**
+ * Street-canyon reflection occlusion. The scene's environment map is the
+ * open sky, but a streetcar on Queen St is flanked by 3-6 storey street
+ * walls: rays reflected near the horizon or downward hit brick and asphalt,
+ * not bright sky. Without this the glossy body and glass turn white at
+ * grazing angles (a side view from the next lane). Scales the IBL specular
+ * (and clearcoat) by the world-space elevation of the reflected ray.
+ */
+function canyonReflections<T extends THREE.MeshStandardMaterial>(mat: T, floor = 0.32): T {
+  const prev = mat.onBeforeCompile.bind(mat);
+  mat.onBeforeCompile = (sh, r): void => {
+    prev(sh, r);
+    sh.fragmentShader = sh.fragmentShader.replace(
+      '#include <lights_fragment_maps>',
+      `#include <lights_fragment_maps>
+#if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )
+  {
+    // view-space reflection -> world elevation (transpose of the view rotation)
+    float reflY = ( vec4( reflect( -geometryViewDir, geometryNormal ), 0.0 ) * viewMatrix ).y;
+    float canyon = mix( ${floor.toFixed(3)}, 1.0, smoothstep( -0.05, 0.55, reflY ) );
+    radiance *= canyon;
+    #ifdef USE_CLEARCOAT
+      clearcoatRadiance *= canyon;
+    #endif
+  }
+#endif`,
+    );
+  };
+  mat.customProgramCacheKey = (): string => `flexity-canyon-${floor}`;
+  return mat;
+}
+
 let shared: SharedMats | null = null;
 const interiorGlow = { value: 0.12 };
 let nightF = 0;
@@ -341,7 +373,7 @@ function sharedMats(): SharedMats {
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb * uGlow * vCabinShade;');
   };
   const decal = (map: THREE.Texture): THREE.MeshPhysicalMaterial =>
-    new THREE.MeshPhysicalMaterial({
+    canyonReflections(new THREE.MeshPhysicalMaterial({
       map,
       transparent: true,
       alphaTest: 0.35,
@@ -352,26 +384,31 @@ function sharedMats(): SharedMats {
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
       depthWrite: false,
-    });
+    }));
   shared = {
-    paint: new THREE.MeshPhysicalMaterial({
-      map: liveryTexture(),
-      roughness: 0.34,
-      metalness: 0,
-      clearcoat: 0.7,
-      clearcoatRoughness: 0.1,
-      envMapIntensity: 0.5,
-    }),
-    glass: new THREE.MeshPhysicalMaterial({
-      color: 0x0b0e11,
-      roughness: 0.035,
-      metalness: 0,
-      transparent: true,
-      opacity: 0.84,
-      envMapIntensity: 1.2,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    }),
+    paint: canyonReflections(
+      new THREE.MeshPhysicalMaterial({
+        map: liveryTexture(),
+        roughness: 0.34,
+        metalness: 0,
+        clearcoat: 0.7,
+        clearcoatRoughness: 0.1,
+        envMapIntensity: 0.5,
+      }),
+    ),
+    glass: canyonReflections(
+      new THREE.MeshPhysicalMaterial({
+        color: 0x0b0e11,
+        roughness: 0.035,
+        metalness: 0,
+        transparent: true,
+        opacity: 0.84,
+        envMapIntensity: 1.2,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+      0.28,
+    ),
     trim: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.05 }),
     matte: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0 }),
     roof: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.58, metalness: 0.12 }),
@@ -1247,12 +1284,18 @@ function buildRig(): BuiltRig {
       const c = capSurface(fg, 0, 0.98);
       panel('fleet', c.p.clone().addScaledVector(c.n, 0.003), c.n, 0.16, 0.05, b);
     }
-    // cab interior visible through the windshield: console, seat, back partition
-    rbox('interior', 2.1, 0.32, 0.55, 0.06, 0, 0.98, 14.45, b, 0x23262b);
-    rbox('interior', 0.55, 0.12, 0.5, 0.04, 0.35, 0.8, 13.85, b, 0x2c3140);
-    rbox('interior', 0.55, 0.65, 0.12, 0.04, 0.35, 1.2, 13.6, b, 0x2c3140);
-    box('interior', 2.36, 2.2, 0.05, 0, 1.5, 13.3, b, 0x3a3e44);
-    box('interior', 2.36, 0.03, 0.4, 0, 0.36, 13.85, b, 0x3b3e43);
+    // cab interior visible through the windshield: console, seat, back
+    // partition. The cab is kept dark (operators run it unlit at night so
+    // the windshield doesn't mirror the cabin); a glazed opening in the
+    // partition, curb side, shows the lit passenger area behind.
+    rbox('interior', 2.1, 0.32, 0.55, 0.06, 0, 0.98, 14.45, b, 0x15171a);
+    rbox('interior', 0.55, 0.12, 0.5, 0.04, 0.35, 0.8, 13.85, b, 0x1a1d24);
+    rbox('interior', 0.55, 0.65, 0.12, 0.04, 0.35, 1.2, 13.6, b, 0x1a1d24);
+    box('interior', 2.36, 0.9, 0.05, 0, 0.85, 13.3, b, 0x1b1d20); // partition below the opening
+    box('interior', 1.36, 1.3, 0.05, 0.5, 1.95, 13.3, b, 0x1b1d20); // operator's side, full height
+    box('interior', 0.18, 1.3, 0.05, -1.09, 1.95, 13.3, b, 0x1b1d20); // curb-side jamb
+    box('interior', 0.82, 0.3, 0.05, -0.59, 2.45, 13.3, b, 0x1b1d20); // header over the opening
+    box('interior', 2.36, 0.03, 0.4, 0, 0.36, 13.85, b, 0x1d1f22);
   }
 
   /* ---------------- rear details ---------------- */
@@ -1293,8 +1336,10 @@ function buildRig(): BuiltRig {
       }
       sb.addTris('signRear', t.pos, t.nor, t.uv, b);
     }
-    // hostling panel + rear partition seen through the rear window
-    box('interior', 2.3, 1.9, 0.05, 0, 1.4, -14.6, b, 0x3a3e44);
+    // hostling panel under the rear window; the end wall is only a frame
+    // around it, so the window looks down the lit cabin (no rear cab)
+    box('interior', 2.3, 0.6, 0.05, 0, 0.75, -14.6, b, 0x3a3e44);
+    for (const sx of [1, -1]) box('interior', 0.3, 1.3, 0.05, 1.0 * sx, 1.7, -14.6, b, 0x26292d);
     rbox('interior', 0.6, 0.3, 0.25, 0.04, -0.5, 1.0, -14.45, b, 0x23262b);
     // trolley-pole rope retriever on the rear face
     const rt = capSurface(rg, 0.0, 3.0);

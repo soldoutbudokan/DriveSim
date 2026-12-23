@@ -361,8 +361,9 @@ function materials(): Map<PartKey, THREE.Material> {
   lensMat = new THREE.MeshStandardMaterial({ color: 0xd9d4c8, roughness: 0.25, metalness: 0, emissive: new THREE.Color(0xffa850), emissiveIntensity: 0 });
   partMats = new Map<PartKey, THREE.Material>([
     ['poleDark', std(0x2a2c2e, 0.55, 0.45)],
-    ['poleGalv', std(0x9a9ea1, 0.48, 0.7)],
-    ['poleConc', std(0xa9a7a1, 0.9, 0)],
+    // weathered hot-dip galvanizing: dull, mostly diffuse grey (a fresh mirror-zinc pole reads white against the sky env)
+    ['poleGalv', std(0x80858a, 0.62, 0.5)],
+    ['poleConc', std(0x9a9892, 0.9, 0)],
     ['base', std(0x26282a, 0.7, 0.3)],
     ['footing', std(0x9e9b95, 0.92, 0)],
     ['fitting', std(0x3b3d40, 0.5, 0.6)],
@@ -436,8 +437,8 @@ export interface OverheadOptions {
 export interface StreetcarOverhead {
   group: THREE.Group;
   poles: OverheadPole[];
-  /** Cobra-head lamp positions (for light pools / real lights at night). */
-  lamps: Array<{ x: number; y: number; z: number; heading: number }>;
+  /** Cobra-head lamp positions (lamp centre) and the sidewalk height under each, for light pools. */
+  lamps: Array<{ x: number; y: number; z: number; heading: number; groundY: number }>;
   setNight(f: number): void;
 }
 
@@ -636,7 +637,7 @@ export function buildStreetcarOverhead(net: RoadNetwork, edgeIds: string[], rng:
       lens.translate(0, -0.1, 0.3);
       parts.add('lens', mats.get('lens')!, lens, _m);
       const lampPos = tip.clone().addScaledVector(ts, 0.32);
-      lamps.push({ x: lampPos.x, y: lampPos.y - 0.1, z: lampPos.z, heading });
+      lamps.push({ x: lampPos.x, y: lampPos.y - 0.1, z: lampPos.z, heading, groundY: base.y });
     }
     // TTC stop flag
     const stops = st.flags.filter((q) => q.side === side);
