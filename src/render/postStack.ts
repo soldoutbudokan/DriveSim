@@ -44,6 +44,8 @@ float hashG(vec2 p) {
 
 void main() {
   vec3 c = texture2D(tDiffuse, vUv).rgb * uExposure * uWhite;
+  // a single NaN/Inf pixel would otherwise turn into a black hole (or, through bloom, a black frame)
+  if (any(isnan(c)) || any(isinf(c))) c = vec3(0.0);
   #if defined(TM_AGX)
     c = AgXToneMapping(c);
   #elif defined(TM_NEUTRAL)

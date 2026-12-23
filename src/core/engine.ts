@@ -9,10 +9,11 @@ import { Emitter } from './events';
 import type { GameEvents, CameraMode } from './types';
 import { clamp, clamp01, damp, headingForward, type V2 } from './math';
 import { AutoQuality, TIERS, renderPixelRatio, type Tier } from './quality';
+import { cityUniforms } from '../world/city/cityMaterial';
 import { fogUniforms } from '../render/atmoFog';
 import { SunShadows } from '../render/sunShadows';
 import { PostStack, type ToneMap } from '../render/postStack';
-import { SkySystem } from '../weather/sky';
+import { SkySystem, SUN_E } from '../weather/sky';
 import { SkyDome } from '../weather/skyDome';
 import { WeatherSystem } from '../weather/weather';
 import { Input } from '../controls/input';
@@ -213,6 +214,13 @@ export class Engine {
     this.sky.fogAway.toArray(f.uFogColAway.value);
     f.uFogParams.value[0] = 0.35 * (1 - this.sky.overcast);
     f.uFogParams.value[1] = 8;
+    // building interiors and sunlit blinds follow the daylight
+    const cu = cityUniforms;
+    cu.uCitySun.value.copy(d);
+    const sunI = this.sun.intensity / SUN_E;
+    cu.uCitySunI.value = sunI;
+    const day = Math.max(0, 1 - this.sky.nightFactor);
+    cu.uInteriorDay.value = 0.075 * (0.25 + 0.75 * day) * (0.35 + 0.65 * Math.min(1, sunI + 0.3));
   }
 
   setQuality(tier: Tier): void {
