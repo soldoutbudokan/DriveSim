@@ -211,7 +211,7 @@ export class SidewalkCrowd {
       if (d < minR || d > SPAWN_MAX) continue;
       // concentrate people where the player can see them: full density on the
       // nearby block faces, thinning out with distance
-      if (tries < 30 && rng() > Math.exp(-(((Math.max(0, d - 35)) / 60) ** 2))) continue;
+      if (tries < 45 && rng() > Math.exp(-(((Math.max(0, d - 30)) / 50) ** 2))) continue;
       m.edge = e;
       m.s = s;
       m.side = rng() < 0.5 ? 1 : -1;

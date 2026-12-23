@@ -50,12 +50,12 @@ const TAU = Math.PI * 2;
 const CURB_WAIT = 1.2;
 
 /** Ambient (visual-only) sidewalk crowd size at density 1. */
-const CROWD_BASE = 52;
+const CROWD_BASE = 72;
 let crowdDensity = 1;
 const systems: PedestrianSystem[] = [];
 
 /**
- * Scale the ambient sidewalk crowd (0 = none, 1 = default ~52 people around
+ * Scale the ambient sidewalk crowd (0 = none, 1 = default ~72 people around
  * the player, 1.5 = rush hour). Gameplay pedestrians are unaffected. Hook to
  * the graphics tier: low 0.35, medium 0.7, high 1, ultra 1.4.
  */

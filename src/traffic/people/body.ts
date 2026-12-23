@@ -185,7 +185,7 @@ const G = (g: Partial<Garment> & { hem: number; t: number; collar: Collar; rough
 });
 const OUTER: Record<Exclude<Outer, 'none'>, Garment> = {
   puffer: G({ hem: 0.462, t: 0.034, quilt: 0.092, flare: 0.012, collar: 'stand', rough: 0.42, sleeveT: 0.026, band: true }),
-  pufferLong: G({ hem: 0.255, t: 0.032, quilt: 0.105, flare: 0.06, collar: 'hood', rough: 0.42, sleeveT: 0.026 }),
+  pufferLong: G({ hem: 0.265, t: 0.03, quilt: 0.105, flare: 0.032, collar: 'hood', rough: 0.42, sleeveT: 0.026 }),
   trench: G({ hem: 0.3, t: 0.013, flare: 0.075, collar: 'lapel', rough: 0.78, sleeveT: 0.011, belt: 0.612 }),
   overcoat: G({ hem: 0.325, t: 0.017, flare: 0.05, collar: 'lapel', rough: 0.93, sleeveT: 0.014 }),
   leather: G({ hem: 0.515, t: 0.014, collar: 'zip', rough: 0.5, sleeveT: 0.011, band: true }),
