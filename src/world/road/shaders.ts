@@ -26,8 +26,12 @@ export const GLSL_CANYON = /* glsl */ `
 // ~0.55-0.65 between 3-5 storey street walls) bouncing warm, neutral light.
 // Pull the indirect light part-way toward a warm-neutral bounce of slightly
 // lower energy. uCanyon = 0 disables it (e.g. once a city reflection probe exists).
+// rSpecOcc: how much of the sky reflection the surface would really see
+// (puddles in a street canyon mostly mirror dark facades); 1 = all of it.
 uniform float uCanyon;
+float rSpecOcc = 1.0;
 void rCanyonAmbient(inout ReflectedLight rl) {
+  rl.indirectSpecular *= mix(1.0, rSpecOcc, clamp(uCanyon * 2.2, 0.0, 1.0));
   const vec3 LUM = vec3(0.2126, 0.7152, 0.0722);
   float ld = dot(rl.indirectDiffuse, LUM);
   rl.indirectDiffuse = mix(rl.indirectDiffuse, ld * vec3(1.08, 1.0, 0.9) * 0.88, uCanyon);
@@ -347,14 +351,17 @@ void roadSurface() {
   if (uWet > 0.001) {
     float porous = 1.0 - rMetal;
     alb *= mix(1.0, 0.52 + 0.12 * hgt, uWet * porous);
-    rough = mix(rough, mix(0.22, 0.12, sealant) + 0.18 * (1.0 - hgt), uWet * porous);
+    rough = mix(rough, mix(0.18, 0.1, sealant) + 0.15 * (1.0 - hgt), uWet * porous);
     float low = max(wheel * 0.75, gut * 1.1);
     if (isPatch) low = max(low, 0.5);
     low = max(low, rGroove);
     float pn = nzB.b * 0.65 + nzC.g * 0.35;
-    float puddle = smoothstep(0.66, 0.74, pn * 0.7 + low * 0.45 + (uWet - 1.0) * 0.35);
+    float puddle = smoothstep(0.645, 0.755, pn * 0.7 + low * 0.45 + (uWet - 1.0) * 0.35);
     alb *= mix(1.0, 0.7, puddle);
-    rough = mix(rough, 0.03, puddle);
+    rough = mix(rough, 0.04, puddle);
+    // the sky-only environment would light every puddle up like a mirror of open
+    // sky; at street level most of what they reflect is facade
+    rSpecOcc = 1.0 - (0.5 * puddle + 0.15) * uWet;
     tn = normalize(mix(tn, vec3(0.0, 0.0, 1.0), max(puddle, uWet * 0.55)));
   }
   // ---- snow: salt crust off the wheel paths, slush at the curb -------------------------
