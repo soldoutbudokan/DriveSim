@@ -14,6 +14,7 @@ import type { WorldBase } from '../core/engine';
 import { RoadNetwork, type Lane, SIDEWALK_W } from './network';
 import { buildMapDefs, LOT_RECT, MANEUVERS, PARKING_BAYS, PXO, SPAWNS, ZONES, type ZoneDef } from './map';
 import { buildRoadGeometry, type RoadGroup } from './geometry';
+import { junctionPaved } from './road/layout';
 import { SignalSystem, type LightState } from './signals';
 import { buildProps, type PropsResult } from './props';
 
@@ -65,20 +66,7 @@ export class CityWorld implements WorldBase {
     const smp = polylineAt(pxoEdge.center, PXO.s);
     this.pxo = { x: smp.point.x, z: smp.point.z, heading: headingOf(smp.dir), active: false, occupied: 0 };
     this.signals.buildPxo(this.pxo.x, this.pxo.z, this.pxo.heading);
-    // zebra paint for the PXO
-    this.paintPxo(smp.point, smp.dir, Math.max(pxoEdge.halfL, pxoEdge.halfR));
-  }
-
-  private paintPxo(p: V2, dir: V2, halfW: number): void {
-    const mat = new THREE.MeshStandardMaterial({ color: 0xdfe5ea, roughness: 0.7 });
-    for (let t = -halfW + 0.6; t <= halfW - 0.6; t += 1.05) {
-      const bar = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 2.8), mat);
-      bar.rotation.x = -Math.PI / 2;
-      bar.rotation.z = -Math.atan2(dir.x, dir.z);
-      bar.position.set(p.x + dir.z * t, 0.06, p.z - dir.x * t);
-      bar.receiveShadow = true;
-      this.group.add(bar);
-    }
+    // (the PXO's zebra, borders and shark teeth are painted by the road geometry)
   }
 
   /* ---------------- WorldBase ---------------- */
@@ -102,13 +90,14 @@ export class CityWorld implements WorldBase {
         if (!bestWalk || h > bestWalk.h) bestWalk = { h };
       }
     }
-    // intersection discs: near a node within radius counts as road
+    // intersections: the drawn junction surface (curb returns) where there is one,
+    // else a disc around the node
     if (!bestRoad) {
       for (const e of edges) {
         for (const nid of [e.def.from, e.def.to]) {
           const n = this.net.node(nid);
           const d = Math.hypot(x - n.def.x, z - n.def.z);
-          if (d <= n.radius + 0.6) {
+          if (junctionPaved(this.net, n, x, z) ?? d <= n.radius + 0.6) {
             bestRoad = { h: 0 };
             break;
           }
@@ -179,9 +168,10 @@ export class CityWorld implements WorldBase {
     this.roads.setWetness?.(f);
   }
 
-  /** Snow cover on grass (0..1). */
+  /** Snow cover on grass, salt/slush on the roads (0..1). */
   setSnow(f: number): void {
     this.props.setSnow(f);
+    this.roads.setSnow?.(f);
   }
 
   update(dt: number, simTime: number): void {
