@@ -412,7 +412,8 @@ function sharedMats(): SharedMats {
         side: THREE.DoubleSide,
         depthWrite: false,
       }),
-      0.28,
+      // sunlit facades across the street still show in the near-upright windshield
+      0.45,
     ),
     trim: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.05 }),
     matte: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0 }),
