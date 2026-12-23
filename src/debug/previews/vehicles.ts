@@ -4,7 +4,8 @@
  *  - `vehicle-hero` the player sedan alone
  *  - `vehicle-rear` sedan + SUV from behind (tail lamps, plates)
  * URL extras: `&color=2f6fce` (hero paint), `&lights=brake|signal|hazard|reverse|off`
- * (lights follow the hour by default: low beams after dusk), `&steer=0.3`.
+ * (lights follow the hour by default: low beams after dusk), `&steer=0.3`,
+ * `&beacons=1` (flash emergency / school-bus warning lamps like emergency.ts).
  */
 import * as THREE from 'three';
 import { registerPreview, type PreviewContext } from '../registry';
@@ -34,6 +35,7 @@ function q(): URLSearchParams {
 /** Drive the car's lights / wheels every frame from the URL options. */
 function animate(ctx: PreviewContext, vis: CarVisual, steer = 0): void {
   const mode = q().get('lights') ?? '';
+  const beacons = q().get('beacons') === '1';
   // the harness parks the (hidden) player 400 m away and the sun's shadow
   // frustum follows it: bring it close (facing away, so its headlamps
   // don't light the set) so the studio cars get sun shadows
@@ -51,6 +53,12 @@ function animate(ctx: PreviewContext, vis: CarVisual, steer = 0): void {
     st.signalLeft = mode === 'signal';
     st.hazards = mode === 'hazard';
     vis.update(dt, t, 0, steer, st);
+    if (beacons) {
+      const flash = t % 0.3 < 0.15;
+      const l = vis.built.lights;
+      if (l.beaconA) l.beaconA.emissiveIntensity = flash ? 5 : 0.3;
+      if (l.beaconB) l.beaconB.emissiveIntensity = flash ? 0.3 : 5;
+    }
   });
 }
 

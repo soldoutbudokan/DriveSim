@@ -205,7 +205,8 @@ export function rbox(w: number, h: number, d: number, r: number, bevel = 0.01, s
   const depth = Math.max(0.001, d - 2 * bevel);
   const g = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel * 0.95, bevelSegments: seg, curveSegments: seg });
   g.translate(0, 0, -depth / 2);
-  const ng = g.toNonIndexed();
+  // ExtrudeGeometry is already non-indexed (toNonIndexed would only warn)
+  const ng = g.index ? g.toNonIndexed() : g;
   ng.computeVertexNormals();
   smoothByAngle(ng, 50);
   return ng;
@@ -739,7 +740,7 @@ class Dresser {
     const hero = this.res === 'hero';
     const g = new THREE.ExtrudeGeometry(s, { depth: 0.02, bevelEnabled: true, bevelThickness: 0.014, bevelSize: 0.012, bevelSegments: hero ? 3 : 1, curveSegments: hero ? 6 : 3 });
     g.translate(0, 0, -0.01);
-    const ng = g.toNonIndexed();
+    const ng = g.index ? g.toNonIndexed() : g;
     ng.computeVertexNormals();
     smoothByAngle(ng, 60);
     // shape x → car z (forward), so rotate about y by −90°
