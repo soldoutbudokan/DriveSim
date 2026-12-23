@@ -22,7 +22,6 @@ import { buildCity, PLAN } from './city/layout';
 import { cityNight } from './city/cityMaterial';
 import { buildGround, buildHedges, buildTrees, type HedgeSpot, type TreeSpot } from './vegetation';
 import { Furniture, furnitureNight, type FurnitureResult } from './furniture';
-import { tactileTexture } from './materials';
 
 export interface Cone {
   mesh: THREE.Object3D;
@@ -335,10 +334,10 @@ export function buildProps(net: RoadNetwork, collision: CollisionWorld, seed = 2
           furn.bin(p.x + p.dir.x * 1.6, p.z + p.dir.z * 1.6, p.y + 0.12);
         }
       }
+      // manholes now belong to the road surface (road/pavement.ts); the loop only keeps
+      // the rng stream (and so every later prop position) unchanged
       for (let s = 25 + rng() * 40; s < edge.len - 20; s += 55 + rng() * 40) {
-        const lane = (rng() < 0.5 ? 1 : -1) * LANE_W[k] * (0.5 + Math.floor(rng() * Math.max(1, edge.def.lanesF)));
-        const smp = polylineAt(edge.center, s);
-        furn.batch.add('poleDark', new THREE.CylinderGeometry(0.34, 0.34, 0.03, 16), smp.point.x + smp.dir.z * lane, edge.elev(s) + 0.035, smp.point.z - smp.dir.x * lane);
+        void ((rng() < 0.5 ? 1 : -1) * LANE_W[k] * (0.5 + Math.floor(rng() * Math.max(1, edge.def.lanesF))));
       }
     }
     if (k === 'highway') {
@@ -358,21 +357,11 @@ export function buildProps(net: RoadNetwork, collision: CollisionWorld, seed = 2
   furn.highMast(-310, -430);
   furn.highMast(480, -400);
 
-  // corner furniture: postboxes + bins at signalized corners, curb ramps at crosswalks
-  const tactile = new THREE.MeshStandardMaterial({ map: tactileTexture(), roughness: 0.8 });
+  // corner furniture: postboxes + bins at signalized corners (curb ramps and their
+  // cast-iron tactile plates are part of the road geometry, road/walks.ts)
   for (const node of net.nodes.values()) {
     const c = node.def.control;
     if ((c === 'signal' || c === 'stop-all') && !node.def.noCrosswalk) {
-      for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-        const r = node.radius + 1.0;
-        const px = node.def.x + sx * r;
-        const pz = node.def.z + sz * r;
-        const plate = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.4), tactile);
-        plate.rotation.x = -Math.PI / 2;
-        plate.rotation.z = Math.atan2(sx, sz);
-        plate.position.set(px + sx * 0.6, 0.145, pz + sz * 0.6);
-        group.add(plate);
-      }
       if (c === 'signal' && rng() < 0.6) {
         const r = node.radius + SIDEWALK_W;
         furn.postbox(node.def.x + r, node.def.z - r, Math.PI / 2, 0.12);
