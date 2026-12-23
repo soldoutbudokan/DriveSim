@@ -337,7 +337,10 @@ function canyonReflections<T extends THREE.MeshStandardMaterial>(mat: T, floor =
   {
     // view-space reflection -> world elevation (transpose of the view rotation)
     float reflY = ( vec4( reflect( -geometryViewDir, geometryNormal ), 0.0 ) * viewMatrix ).y;
-    float canyon = mix( ${floor.toFixed(3)}, 1.0, smoothstep( -0.05, 0.55, reflY ) );
+    // above the street walls: sky; near the horizon: facades; downward: asphalt (~0.1)
+    float canyon = reflY >= 0.0
+      ? mix( ${floor.toFixed(3)}, 1.0, smoothstep( 0.0, 0.55, reflY ) )
+      : mix( ${floor.toFixed(3)}, 0.1, smoothstep( 0.0, -0.2, reflY ) );
     radiance *= canyon;
     #ifdef USE_CLEARCOAT
       clearcoatRadiance *= canyon;
@@ -391,6 +394,8 @@ function sharedMats(): SharedMats {
         map: liveryTexture(),
         roughness: 0.34,
         metalness: 0,
+        // the gloss lives in the clearcoat; the pigment layer's own specular is weak
+        specularIntensity: 0.5,
         clearcoat: 0.7,
         clearcoatRoughness: 0.1,
         envMapIntensity: 0.5,
