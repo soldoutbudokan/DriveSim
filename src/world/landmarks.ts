@@ -11,11 +11,11 @@
 import * as THREE from 'three';
 import { mulberry32 } from '../core/math';
 import { buildCnTower } from './far/cntower';
-import { BoxInstances, FacadeMeshBuilder, facadeMaterial, setFacadeNight } from './far/facade';
-import { CITYPLACE, CN_TOWER, DOWNTOWN, GARDINER_HALF, PLAY, ROGERS, gardinerZ, inRect, shoreZ } from './far/geo';
+import { BoxInstances, FacadeMeshBuilder, FacadeStyle, facadeMaterial, setFacadeNight } from './far/facade';
+import { BELT, CITYPLACE, CN_TOWER, DOWNTOWN, GARDINER_HALF, PLAY, ROGERS, WATERFRONT_Z0, gardinerZ, inRect, shoreZ } from './far/geo';
 import { buildIslands } from './far/islands';
 import { buildRogersCentre } from './far/rogers';
-import { buildSkyline, fillBlocks } from './far/towers';
+import { addTower, buildSkyline, fillBlocks } from './far/towers';
 import { buildLake } from './far/water';
 import { buildWaterfront, lakeShoreZ } from './far/waterfront';
 import { buildBackdrop } from './backdrop';
@@ -41,6 +41,53 @@ export function downtownBlocked(x: number, z: number, r: number): boolean {
   return false;
 }
 
+const BELT_SLAB = [0xd9dbd9, 0xb7bcbf, 0x8f4535, 0x6e6c68, 0xcbb483, 0x3c4247];
+const BELT_GLASS = [0x4f7f82, 0x5f8f8f, 0x687479, 0x3f4a50, 0x56777f];
+
+/**
+ * The condo belt south of King West, between the play area and the Gardiner
+ * (Liberty Village / Fort York / Exhibition): 8–16 storey mid-rise slabs over
+ * retail podiums and a scattering of 25–45 storey point towers. It closes the
+ * view at the south end of every north–south street, the way the condo wall
+ * along the Gardiner does in the real city; Fort York stays open.
+ */
+function fillLakeshoreBelt(boxes: BoxInstances, rng: () => number): void {
+  const pick = (a: number[]): number => a[Math.floor(rng() * a.length) % a.length];
+  for (let x = BELT.x0; x < BELT.x1; ) {
+    const w = 30 + rng() * 16;
+    const cx = x + w / 2;
+    x += w + 6 + rng() * 10;
+    if (cx > BELT.fortX0 - 10 && cx < BELT.fortX1 + 10) continue;
+    const z0 = WATERFRONT_Z0 + 10;
+    const z1 = gardinerZ(cx) - GARDINER_HALF - 6;
+    if (z1 - z0 < 24) continue;
+    const r = rng();
+    if (r < 0.1) continue; // parking lot / park / rail spur
+    const zc = (z0 + z1) / 2;
+    const d = z1 - z0;
+    if (r < 0.36) {
+      addTower(boxes, rng, cx, zc, Math.min(w - 6, 24 + rng() * 6), 20 + rng() * 6, 78 + rng() * 62, { kind: 'condo', podiumH: 9 + Math.floor(rng() * 3) * 4.2 });
+      continue;
+    }
+    const floors = 8 + Math.floor(rng() * 9);
+    const condo = rng() < 0.65;
+    boxes.add({
+      x: cx,
+      z: zc,
+      w: w - 2,
+      d: d - 2 - rng() * 6,
+      h: 4.5 + floors * (condo ? 3.0 : 3.6),
+      style: condo ? FacadeStyle.Condo : FacadeStyle.Punched,
+      floorH: condo ? 3.0 : 3.6,
+      bayW: condo ? 3.0 : 2.8,
+      wall: pick(BELT_SLAB),
+      glass: pick(BELT_GLASS),
+      lit: 0.3 + rng() * 0.2,
+      seed: rng() * 100,
+    });
+  }
+}
+
 export function buildLandmarks(group: THREE.Group, rng: () => number): LandmarksHandle {
   const root = new THREE.Group();
   root.name = 'landmarks';
@@ -60,6 +107,7 @@ export function buildLandmarks(group: THREE.Group, rng: () => number): Landmarks
   const blocked = (x: number, z: number, r: number): boolean => downtownBlocked(x, z, r) || !inCore(x, z);
   fillBlocks(boxes, rng, DOWNTOWN, blocked, sky.placed, { hMin: 14, hMax: 62, tallP: 0.08 });
   fillBlocks(boxes, rng, CITYPLACE, blocked, sky.placed, { hMin: 10, hMax: 30, tallP: 0.02 });
+  fillLakeshoreBelt(boxes, mulberry32(4161));
   facades.build(root, 'downtownLandmarks');
   boxes.build(root, 1500, 'downtownTowers');
   // the facade material is shared with the backdrop; make sure it exists once

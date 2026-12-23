@@ -111,6 +111,20 @@ export const FAR_ART_Z = [350, 100, -150, -900, -1400, -1900, -2400, -2900, -340
 /** Half-width of the land corridor reserved for the Gardiner + Lake Shore Blvd. */
 export const GARDINER_HALF = 34;
 
+/**
+ * The condo belt between the play area and the Gardiner west of CityPlace
+ * (Liberty Village / Fort York / Exhibition): x range and the Fort York
+ * historic-site gap that stays open.
+ */
+export const BELT = { x0: -1640, x1: 245, fortX0: -560, fortX1: -330 };
+
+/** True inside the condo belt (north of the Gardiner corridor, outside Fort York). */
+export function inLakeshoreBelt(x: number, z: number, pad = 0): boolean {
+  if (x < BELT.x0 - pad || x > BELT.x1 + pad) return false;
+  if (x > BELT.fortX0 && x < BELT.fortX1) return false;
+  return z > WATERFRONT_Z0 - pad && z < gardinerZ(x) - GARDINER_HALF - 4 + pad;
+}
+
 export function inRect(r: Rect, x: number, z: number, pad = 0): boolean {
   return x >= r.x0 - pad && x <= r.x1 + pad && z >= r.z0 - pad && z <= r.z1 + pad;
 }

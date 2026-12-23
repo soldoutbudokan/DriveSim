@@ -14,7 +14,7 @@ import { mulberry32 } from '../../core/math';
 import { canvas, concreteSet, grassSet, surfaceMaterial, tex } from '../materials';
 import { buildBlobs, canopyColor, type BlobSpot } from './blobTrees';
 import { chamferBox } from './shapes';
-import { CITYPLACE, DOWNTOWN, GARDINER_HALF, SHORE_Y, WATERFRONT_Z0, WATER_Y, gardinerDz, gardinerZ, hash2, inRect, shoreZ } from './geo';
+import { CITYPLACE, DOWNTOWN, GARDINER_HALF, SHORE_Y, WATERFRONT_Z0, WATER_Y, gardinerDz, gardinerZ, hash2, inLakeshoreBelt, inRect, shoreZ } from './geo';
 
 /** East–west extent of the modelled waterfront. */
 const X0 = -9000;
@@ -531,7 +531,7 @@ export function buildWaterfront(parent: THREE.Group, rng: () => number): Waterfr
   /* ---- park trees ---- */
   {
     const spots: BlobSpot[] = [];
-    const avoid = (x: number, z: number): boolean => inRect(DOWNTOWN, x, z, 10) || inRect(CITYPLACE, x, z, 10) || Math.abs(z - gardinerZ(x)) < GARDINER_HALF || Math.abs(z - lakeShoreZ(x)) < 16;
+    const avoid = (x: number, z: number): boolean => inRect(DOWNTOWN, x, z, 10) || inRect(CITYPLACE, x, z, 10) || inLakeshoreBelt(x, z, 4) || Math.abs(z - gardinerZ(x)) < GARDINER_HALF || Math.abs(z - lakeShoreZ(x)) < 16;
     for (let x = X0; x < X1; x += 7) {
       const far = Math.abs(x - 200) > 2500;
       if (far && hash2(x, 3, 1) < 0.5) continue;
