@@ -18,7 +18,25 @@ import * as THREE from 'three';
 /* shared GLSL                                                         */
 /* ------------------------------------------------------------------ */
 
-export const GLSL_COMMON = /* glsl */ `
+/** Street-canyon ambient correction (see rCanyonAmbient); needs uCanyon. */
+export const GLSL_CANYON = /* glsl */ `
+// Street-canyon ambient. The environment map is sky-only, so an up-facing
+// surface in shade is lit by a full hemisphere of blue sky and renders navy.
+// At street level much of that hemisphere is really facades (sky view factor
+// ~0.55-0.65 between 3-5 storey street walls) bouncing warm, neutral light.
+// Pull the indirect light part-way toward a warm-neutral bounce of slightly
+// lower energy. uCanyon = 0 disables it (e.g. once a city reflection probe exists).
+uniform float uCanyon;
+void rCanyonAmbient(inout ReflectedLight rl) {
+  const vec3 LUM = vec3(0.2126, 0.7152, 0.0722);
+  float ld = dot(rl.indirectDiffuse, LUM);
+  rl.indirectDiffuse = mix(rl.indirectDiffuse, ld * vec3(1.08, 1.0, 0.9) * 0.88, uCanyon);
+  float ls = dot(rl.indirectSpecular, LUM);
+  rl.indirectSpecular = mix(rl.indirectSpecular, ls * vec3(1.05, 1.0, 0.93) * 0.9, uCanyon * 0.7);
+}
+`;
+
+export const GLSL_COMMON = GLSL_CANYON + /* glsl */ `
 uniform sampler2D uRNoise;
 uniform float uWet;
 uniform float uSnow;
@@ -612,6 +630,17 @@ export interface ShaderPatch {
   cacheKey: string;
 }
 
+/** Add only the street-canyon ambient correction to a plain standard material. */
+export function applyCanyon(mat: THREE.MeshStandardMaterial, uCanyon: THREE.IUniform<number>): void {
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uCanyon = uCanyon;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\n${GLSL_CANYON}`)
+      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n rCanyonAmbient(reflectedLight);');
+  };
+  mat.customProgramCacheKey = () => 'road-iron-canyon';
+}
+
 /** Hook a ShaderPatch into a standard material. */
 export function applyPatch(mat: THREE.MeshStandardMaterial, p: ShaderPatch): void {
   mat.defines = { ...(mat.defines ?? {}), ...(p.defines ?? {}) };
@@ -644,7 +673,8 @@ export function applyPatch(mat: THREE.MeshStandardMaterial, p: ShaderPatch): voi
       .replace('#include <map_fragment>', `${p.fragMain}\n diffuseColor.rgb = rAlb;${p.alpha ? '\n diffuseColor.a *= rAlpha;' : ''}`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = rRough;')
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\n${p.metal ? ' metalnessFactor = rMetal;' : ' metalnessFactor = 0.0;'}`)
-      .replace('#include <normal_fragment_maps>', normalCode);
+      .replace('#include <normal_fragment_maps>', normalCode)
+      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n rCanyonAmbient(reflectedLight);');
   };
   mat.customProgramCacheKey = () => p.cacheKey;
   mat.needsUpdate = true;

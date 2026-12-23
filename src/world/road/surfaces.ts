@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { grassSet, surfaceMaterial } from '../materials';
 import {
+  applyCanyon,
   applyPatch,
   GLSL_COMMON,
   GLSL_PAINT_FRAG,
@@ -97,6 +98,13 @@ export interface RoadMaterials {
   setSnow(f: number): void;
 }
 
+/**
+ * Strength of the street-canyon ambient correction on every road layer
+ * (shaders.ts rCanyonAmbient). Shared uniform: set `.value = 0` to switch
+ * it off once the renderer has a city reflection probe / facade bounce.
+ */
+export const ROAD_CANYON_AMBIENT: THREE.IUniform<number> = { value: 0.45 };
+
 export function createRoadMaterials(): RoadMaterials {
   const uWet = { value: 0 };
   const uSnow = { value: 0 };
@@ -130,7 +138,7 @@ export function createRoadMaterials(): RoadMaterials {
       normalMode: 'world',
       metal: true,
       defines: opts.trackbed ? { TRACKBED: 1 } : {},
-      uniforms: { uRNoise, uWet, uSnow, uTint: { value: tint }, ...texUniforms(tex) },
+      uniforms: { uRNoise, uWet, uSnow, uCanyon: ROAD_CANYON_AMBIENT, uTint: { value: tint }, ...texUniforms(tex) },
       cacheKey: `road-${opts.trackbed ? 'track' : 'asphalt'}`,
     };
     applyPatch(mat, patch);
@@ -149,7 +157,7 @@ export function createRoadMaterials(): RoadMaterials {
       fragMain: 'walkSurface();',
       normalMode: 'uv',
       defines: { WALK_MODE: mode },
-      uniforms: { uRNoise, uWet, uSnow, uTint: { value: tint }, uTint2: { value: tint2 }, ...texUniforms(tex) },
+      uniforms: { uRNoise, uWet, uSnow, uCanyon: ROAD_CANYON_AMBIENT, uTint: { value: tint }, uTint2: { value: tint2 }, ...texUniforms(tex) },
       cacheKey: `walk-${mode}`,
     });
     mat.name = `road:${key}`;
@@ -169,7 +177,7 @@ export function createRoadMaterials(): RoadMaterials {
       fragMain: 'paintSurface();',
       normalMode: 'world',
       alpha: true,
-      uniforms: { uRNoise, uWet, uSnow, uPaint: { value: colour }, uPaintRough: { value: rough }, ...texUniforms(asphalt) },
+      uniforms: { uRNoise, uWet, uSnow, uCanyon: ROAD_CANYON_AMBIENT, uPaint: { value: colour }, uPaintRough: { value: rough }, ...texUniforms(asphalt) },
       cacheKey: 'paint',
     });
     mat.name = `road:${key}`;
@@ -188,6 +196,7 @@ export function createRoadMaterials(): RoadMaterials {
       polygonOffsetFactor: offset,
       polygonOffsetUnits: offset,
     });
+    applyCanyon(mat, ROAD_CANYON_AMBIENT);
     mat.name = `road:${key}`;
     ironMats.push(mat);
     return mat;
