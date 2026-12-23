@@ -320,6 +320,13 @@ export function buildLake(group: THREE.Group): WaterHandle {
     ior: 1.333,
     specularIntensity: 1,
     envMapIntensity: 1,
+    // the play area's grass plane runs on under the lake ~0.35 m lower; at grazing
+    // angles 1 km out that is below depth-buffer precision (near plane 0.1 m), so
+    // pull the water one depth-slope step forward: it then always wins, at the
+    // cost of at most ~1 px where it meets the dock walls
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -4,
   });
   const M: THREE.Vector4[] = LAYERS.map(() => new THREE.Vector4());
   const O: THREE.Vector2[] = LAYERS.map(() => new THREE.Vector2());
