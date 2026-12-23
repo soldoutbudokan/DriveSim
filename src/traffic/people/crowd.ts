@@ -111,6 +111,14 @@ export class SidewalkCrowd {
     }
   }
 
+  private rain = false;
+
+  /** Rain: umbrella carriers open them (also applied to members spawned later). */
+  setRain(on: boolean): void {
+    this.rain = on;
+    for (const m of this.members) m.fig.setRain(on);
+  }
+
   /** Scatter everyone around a new focus (mode changes / teleports). */
   reseed(focus: { x: number; z: number }): void {
     for (const m of this.members) this.place(m, focus, 0);
@@ -161,6 +169,7 @@ export class SidewalkCrowd {
 
   private spawn(focus: { x: number; z: number }, minR: number): Member {
     const fig = buildFigure(this.rng);
+    fig.setRain(this.rain);
     this.group.add(fig.root);
     const m: Member = {
       fig,

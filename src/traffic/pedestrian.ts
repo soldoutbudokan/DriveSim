@@ -333,6 +333,12 @@ export class PedestrianSystem {
     return Math.atan2(b.x - a.x, b.z - a.z);
   }
 
+  /** Rain on/off: people carrying umbrellas open them (gameplay pedestrians and the crowd). */
+  setRain(on: boolean): void {
+    for (const p of this.peds) p.fig.setRain(on);
+    this.crowd.setRain(on);
+  }
+
   /** Re-seed pedestrians around a position (mode changes). */
   reseed(near: { x: number; z: number }): void {
     for (const ped of this.peds) this.respawn(ped, near);
