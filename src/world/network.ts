@@ -86,7 +86,28 @@ export const LANE_W: Record<EdgeKind, number> = {
 
 export const BIKE_W = 1.7;
 export const PARK_W = 2.3;
-export const SIDEWALK_W = 2.6;
+/**
+ * Public right-of-way beyond each curb (curb face → property line), metres.
+ * Toronto main streets: ~1.0 m furnishing zone (poles, trees, bins, bike
+ * rings) at the curb + ~2.4 m clear concrete walk to the building face.
+ * Residential streets: ~1.6 m grass boulevard (trees, hydro poles) at the
+ * curb + ~1.8 m concrete walk, then the front-yard lot line.
+ */
+export const SIDEWALK_W = 3.4;
+
+export interface SidewalkZones {
+  /** Width of the curb-side zone (pavers on main streets, grass boulevard on residential). */
+  furnish: number;
+  /** Paved pedestrian walk beyond it, out to the property line. */
+  walk: number;
+  /** Curb-side zone is a grass boulevard (residential) rather than pavers. */
+  grassBoulevard: boolean;
+}
+
+export function sidewalkZones(kind: EdgeKind): SidewalkZones {
+  if (kind === 'residential') return { furnish: 1.6, walk: SIDEWALK_W - 1.6, grassBoulevard: true };
+  return { furnish: 1.0, walk: SIDEWALK_W - 1.0, grassBoulevard: false };
+}
 
 export interface EdgeRT {
   def: EdgeDef;

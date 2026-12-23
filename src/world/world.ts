@@ -16,6 +16,11 @@ import { buildMapDefs, LOT_RECT, MANEUVERS, PARKING_BAYS, PXO, SPAWNS, ZONES, ty
 import { buildRoadGeometry, type RoadGroup } from './geometry';
 import { SignalSystem, type LightState } from './signals';
 import { buildProps, type PropsResult } from './props';
+import { mulberry32 } from '../core/math';
+import { buildLandmarks, type LandmarksHandle } from './landmarks';
+import { buildBackdrop, type BackdropHandle } from './backdrop';
+import { buildHighwayDressing, type HighwayDressingHandle } from './highway';
+import { PLAY } from './far/geo';
 
 export interface ManeuverSpot {
   x: number;
@@ -44,6 +49,8 @@ export class CityWorld implements WorldBase {
   readonly pxo: PxoState;
   private roads: RoadGroup;
   readonly zones: ZoneDef[] = ZONES;
+  /** Everything beyond the play area: lake, waterfront, skyline, city fabric, 401 dressing. */
+  private far: { landmarks: LandmarksHandle; backdrop: BackdropHandle; highway: HighwayDressingHandle };
 
   constructor() {
     const t0 = performance.now();
@@ -59,7 +66,16 @@ export class CityWorld implements WorldBase {
     this.props = buildProps(this.net, this.collision);
     this.group.add(this.props.group);
     const t4 = performance.now();
-    console.info(`DriveSim world built in ${Math.round(t4 - t0)} ms (network ${Math.round(t1 - t0)}, roads ${Math.round(t2 - t1)}, signals ${Math.round(t3 - t2)}, props ${Math.round(t4 - t3)})`);
+    const farGroup = new THREE.Group();
+    farGroup.name = 'farCity';
+    this.far = {
+      landmarks: buildLandmarks(farGroup, mulberry32(416)),
+      backdrop: buildBackdrop(farGroup, mulberry32(417), PLAY),
+      highway: buildHighwayDressing(this.net, farGroup, mulberry32(418)),
+    };
+    this.group.add(farGroup);
+    const t5 = performance.now();
+    console.info(`DriveSim world built in ${Math.round(t5 - t0)} ms (network ${Math.round(t1 - t0)}, roads ${Math.round(t2 - t1)}, signals ${Math.round(t3 - t2)}, props ${Math.round(t4 - t3)}, far city ${Math.round(t5 - t4)})`);
 
     const pxoEdge = this.net.edge(PXO.edgeId);
     const smp = polylineAt(pxoEdge.center, PXO.s);
@@ -172,11 +188,16 @@ export class CityWorld implements WorldBase {
 
   setNight(f: number): void {
     this.props.setNight(f);
+    this.far.landmarks.setNight(f);
+    this.far.backdrop.setNight(f);
+    this.far.highway.setNight(f);
   }
 
   /** Rain sheen on asphalt / paint (0..1). */
   setWetness(f: number): void {
     this.roads.setWetness?.(f);
+    // rain comes with overcast: the lake goes steel grey
+    this.far.landmarks.setOvercast(f);
   }
 
   /** Snow cover on grass (0..1). */

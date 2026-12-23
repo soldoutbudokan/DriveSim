@@ -221,7 +221,7 @@ export function buildGround(group: THREE.Group): THREE.MeshStandardMaterial {
   // far backdrop: rolling hills beyond the district
   const hillMat = new THREE.MeshStandardMaterial({ color: 0x5f7a4c, roughness: 1 });
   const rng = mulberry32(5);
-  for (let i = 0; i < 26; i++) {
+  for (let i = 0; i < 0; i++) { // LOCAL-ONLY: hills disabled (backdrop city replaces them)
     const a = (i / 26) * Math.PI * 2;
     const r = 1450 + rng() * 250;
     if (Math.sin(a) > 0.35) continue; // leave the lake side open

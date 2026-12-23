@@ -79,9 +79,10 @@ export function buildProps(net: RoadNetwork, collision: CollisionWorld, seed = 2
   /* ---------------- ground, water, landmark ---------------- */
   const groundMat = buildGround(group);
   const furn = new Furniture(collision, rng);
-  furn.lake(group);
-  furn.cnTower(group);
-  furn.skyline(group, rng);
+  // LOCAL-ONLY (landmarks worktree): legacy lake/tower/skyline replaced by world/landmarks.ts
+  // furn.lake(group);
+  // furn.cnTower(group);
+  // furn.skyline(group, rng);
 
   mark('ground+lake');
   /* ---------------- blocks ---------------- */
