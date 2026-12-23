@@ -232,13 +232,16 @@ void roadSurface() {
       crackDark = max(crackDark, rBand(dj, 0.005, wl) * seg * (1.0 - lsealed * 0.7));
     }
   }
-  // meandering crack-seal 'tar snakes' over block cracking
+  // meandering crack-seal 'tar snakes' over block cracking (asphalt only: the
+  // track slab cracks along its rails and joints instead)
+#ifndef TRACKBED
   {
     float zone = smoothstep(0.42, 0.62, nzA.b) * crackAge;
     float snake = rBand(snakeN, 0.012 + 0.006 * nzC.g, wSnake) * zone;
     sealant = max(sealant, snake);
     crackDark = max(crackDark, rBand(snakeN2, 0.003, wSnake2) * zone * 0.6);
   }
+#endif
   // alligator (fatigue) cracking in the wheel paths of old pavement
   float gator = wheel * smoothstep(0.62, 0.75, nzB.r) * crackAge;
   if (gator > 0.01) {
@@ -296,8 +299,9 @@ void roadSurface() {
 
   alb = mix(alb, alb * 0.35, crackDark);
   rough = mix(rough, 0.95, crackDark);
-  alb = mix(alb, vec3(0.0075, 0.0075, 0.008), sealant * 0.95);
-  rough = mix(rough, 0.32, sealant);
+  // sealant: satin black, dulled by road dust (glossy only when wet)
+  alb = mix(alb, vec3(0.011, 0.011, 0.0115), sealant * 0.95);
+  rough = mix(rough, 0.5, sealant);
   tn = normalize(mix(tn, vec3(0.0, 0.0, 1.0), sealant * 0.8));
 
   rMetal = 0.0;
@@ -484,8 +488,10 @@ void walkSurface() {
   vec2 gp = 0.2 + rHash22(gi + 1.7) * 0.6;
   float gr = 0.0025 + 0.0085 * rHash12(gi + 9.1);
   float gd = length((gf - gp) * 0.09) - gr;
-  float gum = step(gh, gumP) * rStepAA(gd, max(wu, wv)) * (0.6 + 0.4 * rHash12(gi + 4.4));
-  alb = mix(alb, vec3(0.03, 0.029, 0.027), gum);
+  // clustered (stops, doorways), not an even speckle; old gum is flattened grey-black
+  float gumCl = smoothstep(0.35, 0.75, nzA.g) * 2.2;
+  float gum = step(gh, gumP * gumCl) * rStepAA(gd, max(wu, wv)) * (0.5 + 0.4 * rHash12(gi + 4.4));
+  alb = mix(alb, vec3(0.05, 0.048, 0.046) * (0.7 + 0.6 * rHash12(gi + 2.2)), gum);
   rough = mix(rough, 0.55, gum);
 #endif
 #if WALK_MODE == 1

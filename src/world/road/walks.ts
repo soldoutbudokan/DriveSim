@@ -84,7 +84,7 @@ function styleFor(ctx: BuildCtx, edge: EdgeRT): WalkStyle {
     zoneA,
     furnish: z.furnish,
     seed: r(),
-    gum: edge.def.streetcar ? 0.07 : main ? 0.035 : 0.006,
+    gum: edge.def.streetcar ? 0.03 : main ? 0.016 : 0.003,
     outer: z.grassBoulevard ? 'lawn' : 'skirt',
     panel: main ? 1.5 : 1.5,
   };
@@ -348,7 +348,9 @@ function vaultCovers(ctx: BuildCtx, cols: WalkCol[], st: WalkStyle, key: string)
   const u1 = cols[cols.length - 1].u;
   if (Math.abs(u1 - u0) < 8) return;
   const sgn = u1 > u0 ? 1 : -1;
-  for (let u = u0 + sgn * (6 + r() * 30); sgn * (u1 - u) > 4; u += sgn * (35 + r() * 50)) {
+  // Bell / Hydro vaults crowd the main streets; residential walks see the odd one
+  const gap = st.zoneA === 'grass' ? 110 : 35;
+  for (let u = u0 + sgn * (6 + r() * 30); sgn * (u1 - u) > 4; u += sgn * (gap + r() * 50)) {
     const c = sampleRun(cols, u);
     if (!c || c.ramp || c.d > 0) continue;
     const v = st.furnish + 0.6 + r() * (c.L - st.furnish - 1.4);

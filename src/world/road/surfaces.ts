@@ -203,7 +203,8 @@ export function createRoadMaterials(): RoadMaterials {
   materials.set('trackTop', roadMat('trackTop', smooth, trackTint, { trackbed: true, offset: -1 }));
 
   // sidewalks + curbs
-  materials.set('walk', walkMat('walk', broom, 0, new THREE.Vector3(1, 1, 1)));
+  // aged walk concrete (#B5B1A9 new → ~#A9A59D after years of grime)
+  materials.set('walk', walkMat('walk', broom, 0, lin(0xaaa69e).divide(lin(0xb5b1a8))));
   materials.set('paverRed', walkMat('paverRed', smooth, 1, lin(0x8a4a3a), lin(0x74463a)));
   materials.set('paverCharcoal', walkMat('paverCharcoal', smooth, 1, lin(0x4a4846), lin(0x5a5753)));
   materials.set('curb', walkMat('curb', smooth, 3, lin(0xada9a1).divide(lin(0xb5b1a8))));
@@ -230,7 +231,7 @@ export function createRoadMaterials(): RoadMaterials {
   materials.set('paintWhite', paintMat('paintWhite', lin(0xe8e7df), 0.55));
   materials.set('paintYellow', paintMat('paintYellow', lin(0xe9ae22), 0.55));
   materials.set('paintGreen', paintMat('paintGreen', lin(0x3e9b4f), 0.6));
-  materials.set('seal', paintMat('seal', lin(0x141414), 0.32));
+  materials.set('seal', paintMat('seal', lin(0x141414), 0.5));
 
   // cast iron
   materials.set('manhole', ironMat('manhole', manholeTextures()));

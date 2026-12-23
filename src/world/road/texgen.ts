@@ -389,14 +389,22 @@ function ironSet(n: number, w: number, height: Float32Array, rgb: Float32Array, 
   const map = new Uint8Array(n * w * 4);
   const data = new Uint8Array(n * w * 4);
   for (let i = 0; i < n * w; i++) {
-    map[i * 4] = clampByte(rgb[i * 3]);
-    map[i * 4 + 1] = clampByte(rgb[i * 3 + 1]);
-    map[i * 4 + 2] = clampByte(rgb[i * 3 + 2]);
+    // Weathered iron is mostly oxide, dirt and dust — a dielectric — so the
+    // patina keeps its colour as albedo; only the traffic-polished raised
+    // pattern is bare metal, whose colour is its (bright, grey) F0. Using the
+    // dark patina colour as F0 renders the covers as black holes.
+    const m = Math.max(0, Math.min(1, (metal[i] - 0.45) / 0.4));
+    const pm = m * m * (3 - 2 * m) * 0.9;
+    const hole = rgb[i * 3] < 24 ? 1 : 0; // open slots / pick holes stay dark
+    const lift = hole ? 1 : 1.3;
+    map[i * 4] = clampByte(rgb[i * 3] * lift * (1 - pm) + 168 * pm);
+    map[i * 4 + 1] = clampByte(rgb[i * 3 + 1] * lift * (1 - pm) + 166 * pm);
+    map[i * 4 + 2] = clampByte(rgb[i * 3 + 2] * lift * (1 - pm) + 161 * pm);
     map[i * 4 + 3] = 255;
     // three.js reads roughness from G and metalness from B
     data[i * 4] = 255;
     data[i * 4 + 1] = clampByte(rough[i] * 255);
-    data[i * 4 + 2] = clampByte(metal[i] * 255);
+    data[i * 4 + 2] = clampByte(pm * 255);
     data[i * 4 + 3] = 255;
   }
   return {
