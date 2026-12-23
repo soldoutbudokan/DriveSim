@@ -316,21 +316,37 @@ function sampleRun(cols: WalkCol[], u: number): WalkCol | null {
   return null;
 }
 
-/** Cast-iron tactile plate (rust-brown, 0.6 m modules) on a ramp landing. */
+/**
+ * Cast-iron tactile plate (rust-brown, 0.6 m modules) on a ramp landing,
+ * clipped to the run's u-range: a crosswalk landing often straddles the
+ * corner sidewalk / edge run seam, and each piece builds its own part.
+ * The texture u is measured from the plate centre so the two parts' dome
+ * grids meet even though the runs' u directions may be opposite.
+ */
 function tactilePlate(ctx: BuildCtx, cols: WalkCol[], uC: number, halfW: number): void {
+  if (cols.length < 2) return;
   const v0 = CURB_TOP + 0.17;
   const v1 = v0 + 0.6;
-  const n = Math.max(2, Math.ceil((halfW * 2) / 0.3));
+  const uLo = Math.min(cols[0].u, cols[cols.length - 1].u);
+  const uHi = Math.max(cols[0].u, cols[cols.length - 1].u);
+  const a = Math.max(uC - halfW, uLo + 0.01);
+  const b = Math.min(uC + halfW, uHi - 0.01);
+  if (b - a < 0.1) return;
+  const n = Math.max(1, Math.ceil((b - a) / 0.3));
+  const us: number[] = [];
+  for (let i = 0; i <= n; i++) us.push(a + ((b - a) * i) / n);
+  // a vertex on the centre line, where the mirrored texture u folds
+  if (uC > a + 0.02 && uC < b - 0.02 && us.every((u) => Math.abs(u - uC) > 0.02)) us.push(uC);
+  us.sort((p, q) => p - q);
   const ch = ctx.chunk('tactile', cols[0].x, cols[0].z);
   const base = ch.count;
   let ok = 0;
-  for (let i = 0; i <= n; i++) {
-    const u = uC - halfW + (2 * halfW * i) / n;
+  for (const u of us) {
     const c = sampleRun(cols, u);
     if (!c) return;
     const y = c.y0 + reveal(c.d, v1) + 0.004;
     for (const v of [v0, v1]) {
-      ch.v(c.x + c.dx * v, y, c.z + c.dz * v, 0, 1, 0, (u - (uC - halfW)) / 0.6, (v - v0) / 0.6);
+      ch.v(c.x + c.dx * v, y, c.z + c.dz * v, 0, 1, 0, 0.5 + Math.abs(u - uC) / 0.6, (v - v0) / 0.6);
     }
     ok++;
   }
@@ -411,7 +427,7 @@ function buildEdgeWalks(ctx: BuildCtx, edge: EdgeRT): void {
         };
       });
       buildRun(ctx, cols, st);
-      for (const rp of ramps) if (rp.t > a + rp.hw && rp.t < b - rp.hw) tactilePlate(ctx, cols, rp.t, Math.min(0.9, rp.hw - 0.15));
+      for (const rp of ramps) if (rp.t + rp.hw > a && rp.t - rp.hw < b) tactilePlate(ctx, cols, rp.t, Math.min(0.9, rp.hw - 0.15));
       vaultCovers(ctx, cols, st, `${edge.def.id}:${side}:${a.toFixed(1)}`);
       // caps where the run doesn't continue into a corner sidewalk
       const joinsStart = Math.abs(a - w0) < 0.05 && cornerJoins(ctx, ends.from, side);
