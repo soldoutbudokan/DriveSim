@@ -49,6 +49,8 @@ export interface BlockFaceOpts {
   lights?: boolean;
   /** Place a hydrant (default true). */
   hydrant?: boolean;
+  /** Main streets: shop frontage with A-frames in the frontage zone (default true; false for parks, towers, blank walls). */
+  retail?: boolean;
   /** Residential only: a Bike Share station in the boulevard near the s0 end. */
   bikeShare?: boolean;
   /** TTC route number + stop name for the stop flag. */
@@ -241,8 +243,8 @@ export function dressBlockFace(furn: Furniture, opts: BlockFaceOpts): BlockFaceR
       furn.poleSigns(l.pole, face, 2.75, list);
     }
 
-    /* ---- A-frames in the frontage zone (building side) ---- */
-    const nA = 2 + Math.floor(rng() * 3);
+    /* ---- A-frames in the frontage zone (building side), shop frontages only ---- */
+    const nA = opts.retail === false ? 0 : 2 + Math.floor(rng() * 3);
     for (let i = 0; i < nA; i++) {
       const s = s0 + 3 + rng() * (L - 6);
       if (!strip.take(s, 0.45, 0.45, SIDEWALK_W - 0.8, SIDEWALK_W)) continue;
@@ -287,6 +289,8 @@ export interface DressNetworkOpts {
   hydroSide?: (edge: EdgeRT) => 1 | -1 | 0;
   /** Residential edges with a Bike Share station (by edge id). */
   bikeShareEdges?: Set<string>;
+  /** Main-street sides with shop frontage (A-frames); default every 'city' side. */
+  retail?: (edge: EdgeRT, side: 1 | -1) => boolean;
 }
 
 /**
@@ -321,6 +325,7 @@ export function dressNetwork(net: RoadNetwork, furn: Furniture, rng: () => numbe
         kind: k === 'city' ? 'main' : 'residential',
         rng,
         lights: hydro !== side,
+        retail: k === 'city' ? (opts.retail?.(edge, side) ?? true) : false,
         bikeShare: side === 1 && !!opts.bikeShareEdges?.has(edge.def.id),
       });
       treePits.push(...r.treePits);
