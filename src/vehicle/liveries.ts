@@ -5,6 +5,8 @@
  * Dressing.decals). Colours from the Toronto research notes:
  *  - Beck Taxi: Omaha orange body, green roof and pillars, BECK on the
  *    front doors, TAXI + City licence number on the rear doors.
+ *  - Toronto Paramedic Services: white, wide blue band with a red pinstripe
+ *    below it (the box module continues it, see heavy.ts).
  *  - Toronto Police (2017 scheme): charcoal front and rear ends, white
  *    doors and roof, very large dark POLICE lettering across the doors.
  */
@@ -16,7 +18,7 @@ import type { Design } from './designs';
 const GW = 2048;
 const GH = 1024;
 
-export type LiveryKind = 'taxi' | 'police';
+export type LiveryKind = 'taxi' | 'police' | 'ambulance';
 
 interface Painter {
   g: CanvasRenderingContext2D;
@@ -52,6 +54,10 @@ function painter(design: Design, g: CanvasRenderingContext2D): Painter {
 
 const cache = new Map<string, { map: THREE.CanvasTexture; decal: THREE.CanvasTexture }>();
 
+/** Toronto Paramedic Services side band and pinstripe heights (m above ground), shared with the box module. */
+export const AMB_BAND: [number, number] = [1.06, 1.3];
+export const AMB_PIN: [number, number] = [0.98, 1.02];
+
 /** Livery colour map + lettering decal texture (cached per design). */
 export function livery(kind: LiveryKind, design: Design): { map: THREE.CanvasTexture; decal: THREE.CanvasTexture } {
   const key = `${kind}|${design.name}`;
@@ -83,6 +89,12 @@ export function livery(kind: LiveryKind, design: Design): { map: THREE.CanvasTex
     dg.fillText('TAXI', 512, 330);
     dg.font = '700 54px "Helvetica Neue", Arial, sans-serif';
     dg.fillText('TORONTO  T 2417', 512, 450);
+  } else if (kind === 'ambulance') {
+    // white cab carrying the patient module's blue band and red pinstripe (heavy.ts paints the box)
+    g.fillStyle = '#f3f3f1';
+    g.fillRect(0, 0, GW, GH);
+    p.sideRect(zR, zF, AMB_BAND[0], AMB_BAND[1], '#1f4f9e');
+    p.sideRect(zR, zF, AMB_PIN[0], AMB_PIN[1], '#c41e2a');
   } else {
     const charcoal = '#3a3d41';
     const white = '#f6f6f4';

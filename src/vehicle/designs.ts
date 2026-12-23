@@ -69,6 +69,12 @@ export interface Dressing {
   decals?: DecalDef[];
   /** Pickup bed covered by a soft black tonneau [z rear, z front]. */
   tonneau?: [number, number];
+  /** Cab-chassis: everything behind this z is dropped (a box body is mounted there). */
+  cabCut?: number;
+  /** Rear axle half track when it differs from the front (dual-rear-wheel trucks). */
+  trackR?: number;
+  /** Dual rear wheels (inner wheel mounted back to back with the outer one). */
+  dualRear?: boolean;
 }
 
 export interface DecalDef {
@@ -845,5 +851,71 @@ export const VAN: Design = makeDesign({
     rearLowerY: 0.74,
     frontLowerY: 0.62,
     seatRows: [0.75],
+  },
+});
+
+/**
+ * Cab of a cutaway chassis (Ford E-450 / Chevrolet Express 4500 class) —
+ * the platform of Toronto's Type III ambulances and of white cube vans.
+ * The shell is a low-roof van cut off behind the cab doors (`cabCut`);
+ * heavy.ts mounts the patient module / cargo box behind it. Dual rear
+ * wheels on a wider rear track.
+ */
+export const CUTAWAY: Design = makeDesign({
+  name: 'cutaway',
+  L: 6.6,
+  W: 2.03,
+  H: 2.16,
+  axles: [2.32, -1.72],
+  wheel: { R: 0.37, w: 0.225, rim: 0.203, spokes: 8, style: 'truck' },
+  track: 0.86,
+  rideY: 0.26,
+  sillY: 0.38,
+  noseY: 0.98,
+  faceLo: 0.5,
+  chinY: 0.36,
+  hoodY: 1.2,
+  hoodSet: 0.16,
+  cowl: [1.98, 1.36],
+  header: [1.3, 1.98],
+  roofPeak: 0.8,
+  roofEnd: [-3.2, 2.1],
+  rear: 'box',
+  backBase: [-3.25, 1.6],
+  deckY: 0.8,
+  tailSet: 0.03,
+  tailY: 0.6,
+  beltF: 1.4,
+  beltR: 1.42,
+  dlo: [0.42, 1.92],
+  dloRearTop: 0.5,
+  bPillar: 0.46,
+  tumble: 0.08,
+  plan: { front: [0.4, 2.6], rear: [0.08, 4] },
+  arch: { r: 0.45, dy: 0.04, exp: 2.6 },
+  dress: {
+    headlamp: { kind: 'ledBlock', outline: headOutline(0.5, 0.98, 0.98, 1.16, 0.0) },
+    taillamp: { kind: 'tailVan', outline: tailTall(0.9, 1.0, 0.72, 1.2) },
+    grille: [
+      [0, 0.66],
+      [0.5, 0.66],
+      [0.56, 0.74],
+      [0.5, 1.12],
+      [0, 1.12],
+    ],
+    grillePattern: 'slats',
+    intakes: [],
+    plateF: 0.56,
+    plateR: 0.62,
+    mirrorZ: 1.82,
+    handles: [1.05],
+    finZ: null,
+    chmsl: null,
+    rearLowerY: 0.74,
+    frontLowerY: 0.62,
+    seatRows: [0.95],
+    cabCut: 0.3,
+    trackR: 0.97,
+    dualRear: true,
   },
 });

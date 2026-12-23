@@ -962,6 +962,26 @@ function coarseShell(d: Design): Shell {
 
 const geoCache = new Map<string, PassengerGeos>();
 
+/** Drop every triangle lying entirely behind `zCut` (cab-chassis shells; non-indexed input). */
+function trimBehind(geo: THREE.BufferGeometry, zCut: number): THREE.BufferGeometry {
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+  const keep: number[] = [];
+  for (let t = 0; t < pos.count; t += 3) {
+    if (Math.max(pos.getZ(t), pos.getZ(t + 1), pos.getZ(t + 2)) >= zCut) keep.push(t);
+  }
+  const out = new THREE.BufferGeometry();
+  for (const name of Object.keys(geo.attributes)) {
+    const a = geo.getAttribute(name) as THREE.BufferAttribute;
+    const n = a.itemSize;
+    const arr = new Float32Array(keep.length * 3 * n);
+    let k = 0;
+    for (const t of keep) for (let i = 0; i < 3 * n; i++) arr[k++] = (a.array as Float32Array)[t * n + i];
+    out.setAttribute(name, new THREE.BufferAttribute(arr, n));
+  }
+  out.computeBoundingSphere();
+  return out;
+}
+
 /** Build (cached) the geometry of a passenger design at one resolution. */
 export function passengerGeos(design: Design, res: ShellRes): PassengerGeos {
   const key = `${design.name}|${res}`;
@@ -970,6 +990,15 @@ export function passengerGeos(design: Design, res: ShellRes): PassengerGeos {
   const dr = new Dresser(design, res);
   dr.dress();
   const out = dr.pack();
+  const cut = design.dress.cabCut;
+  if (cut !== undefined) {
+    out.paint = trimBehind(out.paint, cut);
+    out.glass = trimBehind(out.glass, cut);
+    out.detail = trimBehind(out.detail, cut);
+    out.lamp = trimBehind(out.lamp, cut);
+    out.plate = trimBehind(out.plate, cut);
+    if (out.decals) out.decals = trimBehind(out.decals, cut);
+  }
   geoCache.set(key, out);
   return out;
 }

@@ -443,6 +443,9 @@ export function makeDesign(t: Template): Design {
     gaps: d.gaps ?? gaps,
     decals: d.decals,
     tonneau: d.tonneau,
+    cabCut: d.cabCut,
+    trackR: d.trackR,
+    dualRear: d.dualRear,
   };
   void ease;
   return { name: t.name, shell, dress };

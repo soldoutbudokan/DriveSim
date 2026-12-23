@@ -20,8 +20,9 @@ import { carPaint, channel, detailMaterial, glassMaterial, lampMaterial, ontario
 import { lampAtlas } from './lampArt';
 import { livery } from './liveries';
 import { policeKit, taxiRoofLight, type Extras } from './extras';
+import { fan, heavyKit, type HeavyKit } from './heavy';
 import { gapTexture } from './panelGaps';
-import { SEDAN, HATCH, CROSSOVER, SUV, MINIVAN, TAXI, POLICE, PICKUP, VAN, type Design } from './designs';
+import { SEDAN, HATCH, CROSSOVER, SUV, MINIVAN, TAXI, POLICE, PICKUP, VAN, CUTAWAY, type Design } from './designs';
 import type { ShellRes } from './shell';
 
 export { CAR_DIMS };
@@ -38,6 +39,8 @@ const DESIGNS: Partial<Record<CarKind, Design>> = {
   police: POLICE,
   pickup: PICKUP,
   van: VAN,
+  ambulance: CUTAWAY,
+  truck: CUTAWAY,
 };
 
 /** LOD switch distances (m): hero detail inside the first, lod1 beyond the second. */
@@ -148,7 +151,7 @@ function buildPassenger(kind: CarKind, design: Design, color: number): BuiltCar 
   const chassis = new THREE.Group();
   root.add(chassis);
 
-  const fleet = kind === 'taxi' || kind === 'police' ? livery(kind, design) : null;
+  const fleet = kind === 'taxi' || kind === 'police' || kind === 'ambulance' ? livery(kind, design) : null;
   const finish = fleet ? 'solid' : (FINISH[color] ?? 'metallic');
   const paint = fleet ? carPaint(0xf3f3f1, 'solid', gapTexture(design), fleet.map) : carPaint(color, finish, gapTexture(design));
   const decalMat = fleet
@@ -174,11 +177,19 @@ function buildPassenger(kind: CarKind, design: Design, color: number): BuiltCar 
 
   // body LOD
   const lod = new THREE.LOD();
-  const levels: Array<[ShellRes, number]> = [
-    ['hero', 0],
-    ['lod0', LOD_NEAR],
-    ['lod1', LOD_FAR],
-  ];
+  // the hero level (player-car grade, ~40k tris) only for the sedan — the
+  // kind the player drives; traffic kinds start at lod0 (≤ 15k tris)
+  const hero = kind === 'sedan';
+  const levels: Array<[ShellRes, number]> = hero
+    ? [
+        ['hero', 0],
+        ['lod0', LOD_NEAR],
+        ['lod1', LOD_FAR],
+      ]
+    : [
+        ['lod0', 0],
+        ['lod1', LOD_FAR],
+      ];
   let steeringWheel: THREE.Object3D | undefined;
   for (const [res, dist] of levels) {
     const g = passengerGeos(design, res);
@@ -206,40 +217,59 @@ function buildPassenger(kind: CarKind, design: Design, color: number): BuiltCar 
     lod.addLevel(lvl, dist);
   }
   chassis.add(lod);
-  root.add(contactShadow(design.shell.L, design.shell.W, design.dress.axles, design.dress.track));
+  const heavy = kind === 'ambulance' || kind === 'truck';
+  root.add(
+    heavy
+      ? contactShadow(dims.length, dims.width, design.dress.axles, design.dress.track)
+      : contactShadow(design.shell.L, design.shell.W, design.dress.axles, design.dress.track),
+  );
 
   // wheels: spin group (tire + rim + disc) inside a steer pivot that also carries the caliper
   const dr = design.dress;
-  const rimFinish: RimFinish = kind === 'police' ? 'black' : kind === 'van' ? 'steel' : rimFinishFor(seq);
+  const rimFinish: RimFinish = kind === 'police' ? 'black' : kind === 'van' || kind === 'truck' ? 'steel' : kind === 'ambulance' ? 'silver' : rimFinishFor(seq);
   const wheels: THREE.Object3D[] = [];
   const frontWheels: THREE.Object3D[] = [];
-  const wheelLods: Array<[ShellRes, number]> = [
-    ['hero', 0],
-    ['lod0', LOD_NEAR * 0.8],
-    ['lod1', LOD_FAR * 0.7],
-  ];
+  const wheelLods: Array<[ShellRes, number]> = hero
+    ? [
+        ['hero', 0],
+        ['lod0', LOD_NEAR * 0.8],
+        ['lod1', LOD_FAR * 0.7],
+      ]
+    : [
+        ['lod0', 0],
+        ['lod1', LOD_FAR * 0.7],
+      ];
+  // wheel stations: [axle z, half track, facing] — dual rear wheels add an
+  // inner wheel mounted back to back with the outer one
+  const stations: Array<[number, number, number]> = [];
   for (const z of dr.axles) {
+    const rear = z < 0;
+    const t = rear && dr.trackR !== undefined ? dr.trackR : dr.track;
     for (const side of [1, -1]) {
-      const pivot = new THREE.Group();
-      pivot.position.set(side * dr.track, dr.wheel.R, z);
-      pivot.scale.x = side;
-      const spin = new THREE.LOD();
-      // the caliper is fixed to the upright: its own LOD outside the spinning group
-      const cal = new THREE.LOD();
-      for (const [res, dist] of wheelLods) {
-        const wg = wheelGeometry(dr.wheel, res, rimFinish);
-        const m = new THREE.Mesh(wg.wheel, detail);
-        m.castShadow = true;
-        spin.addLevel(m, dist);
-        if (wg.caliper) cal.addLevel(new THREE.Mesh(wg.caliper, detail), dist);
-        else cal.addLevel(new THREE.Object3D(), dist);
-      }
-      pivot.add(cal);
-      pivot.add(spin);
-      root.add(pivot);
-      wheels.push(spin);
-      if (z > 0) frontWheels.push(pivot);
+      stations.push([z, side * t, side]);
+      if (rear && dr.dualRear) stations.push([z, side * (t - dr.wheel.w - 0.03), -side]);
     }
+  }
+  for (const [z, x, facing] of stations) {
+    const pivot = new THREE.Group();
+    pivot.position.set(x, dr.wheel.R, z);
+    pivot.scale.x = facing;
+    const spin = new THREE.LOD();
+    // the caliper is fixed to the upright: its own LOD outside the spinning group
+    const cal = new THREE.LOD();
+    for (const [res, dist] of wheelLods) {
+      const wg = wheelGeometry(dr.wheel, res, rimFinish);
+      const m = new THREE.Mesh(wg.wheel, detail);
+      m.castShadow = true;
+      spin.addLevel(m, dist);
+      if (wg.caliper) cal.addLevel(new THREE.Mesh(wg.caliper, detail), dist);
+      else cal.addLevel(new THREE.Object3D(), dist);
+    }
+    pivot.add(cal);
+    pivot.add(spin);
+    root.add(pivot);
+    wheels.push(spin);
+    if (z > 0) frontWheels.push(pivot);
   }
 
   // fleet add-ons
@@ -247,6 +277,11 @@ function buildPassenger(kind: CarKind, design: Design, color: number): BuiltCar 
   if (kind === 'taxi') extras = taxiRoofLight(design);
   else if (kind === 'police') extras = policeKit(design);
   if (extras) chassis.add(extras.group);
+  let kit: HeavyKit | null = null;
+  if (heavy) {
+    kit = heavyKit(kind, design, plateMat);
+    chassis.add(kit.group);
+  }
 
   const lights: CarLightMats = {
     head: channel(lamp.u.uHead),
@@ -258,6 +293,18 @@ function buildPassenger(kind: CarKind, design: Design, color: number): BuiltCar 
     beaconA: extras?.beaconA,
     beaconB: extras?.beaconB,
   };
+  if (kit) {
+    // box-mounted lamps follow the cab's channels (clearance lamps capped at the tail level)
+    const ln = kit.lens;
+    lights.tail = fan(lights.tail, [{ m: ln.tail }, { m: ln.markR, cap: 1.2 }, { m: ln.markA, k: 1.4, cap: 1.6 }]);
+    lights.signalL = fan(lights.signalL, [{ m: ln.sigL }]);
+    lights.signalR = fan(lights.signalR, [{ m: ln.sigR }]);
+    lights.reverse = fan(lights.reverse, [{ m: ln.rev }]);
+    if (kind === 'ambulance') {
+      lights.beaconA = fan(null, [{ m: ln.beaconA }]);
+      lights.beaconB = fan(null, [{ m: ln.beaconB }, { m: ln.beaconW, k: 0.7 }]);
+    }
+  }
   return { root, chassis, wheels, frontWheels, lights, dims, kind, steeringWheel };
 }
 

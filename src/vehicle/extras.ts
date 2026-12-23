@@ -13,7 +13,7 @@ import { cellUV, detailMaterial, type CellName } from './carMaterials';
 import { rbox } from './passenger';
 import type { Design } from './designs';
 
-function cellGeo(g: THREE.BufferGeometry, cell: CellName): THREE.BufferGeometry {
+export function cellGeo(g: THREE.BufferGeometry, cell: CellName): THREE.BufferGeometry {
   const ng = g.index ? g.toNonIndexed() : g;
   const [u, v] = cellUV(cell);
   const n = ng.getAttribute('position').count;
@@ -27,7 +27,7 @@ function cellGeo(g: THREE.BufferGeometry, cell: CellName): THREE.BufferGeometry 
   return ng;
 }
 
-function placed(g: THREE.BufferGeometry, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0): THREE.BufferGeometry {
+export function placed(g: THREE.BufferGeometry, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0): THREE.BufferGeometry {
   g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(1, 1, 1)));
   return g;
 }
