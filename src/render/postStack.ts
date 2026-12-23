@@ -15,6 +15,19 @@ import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 
+/*
+ * The scene renders into a half-float target (max 65504). A mirror-smooth
+ * glint of the sun can exceed that, and one Inf/NaN pixel is enough for the
+ * bloom blur to smear it over the whole frame; even finite glints of a few
+ * thousand turn into a white veil once the bloom mips average them. Clamp
+ * every built-in material's output (48 is already ~50x paper white, so
+ * nothing visible changes except the size of the glare).
+ */
+THREE.ShaderChunk.opaque_fragment = THREE.ShaderChunk.opaque_fragment.replace(
+  'gl_FragColor = vec4( outgoingLight, diffuseColor.a );',
+  'outgoingLight = any( isnan( outgoingLight ) ) ? vec3( 0.0 ) : min( outgoingLight, vec3( 48.0 ) );\ngl_FragColor = vec4( outgoingLight, diffuseColor.a );',
+);
+
 export type ToneMap = 'aces' | 'agx' | 'neutral';
 
 const GRADE_VERT = /* glsl */ `
