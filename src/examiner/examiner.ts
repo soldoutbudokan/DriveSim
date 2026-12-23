@@ -22,9 +22,9 @@ type Step =
 const ROUTE: Step[] = [
   { kind: 'drive', node: 'LE', say: 'When you are ready: pull out of the lot and turn right onto Adelaide Frontage Road.' },
   { kind: 'drive', node: 'FS', say: 'At the lights ahead, turn right onto Spadina Avenue.' },
-  { kind: 'drive', node: 'KS', say: 'At the next lights, turn left onto King Street West. You may get an advanced green.' },
-  { kind: 'drive', node: 'KM', say: 'Continue along King Street — watch the construction zone ahead and merge early.' },
-  { kind: 'drive', node: 'RBW', say: 'At the roundabout, take the second exit to continue on King Street.' },
+  { kind: 'drive', node: 'KS', say: 'At the next lights, turn left onto Dundas Street West. You may get an advanced green.' },
+  { kind: 'drive', node: 'KM', say: 'Continue along Dundas Street — watch the construction zone ahead and merge early.' },
+  { kind: 'drive', node: 'RBW', say: 'At the roundabout, take the second exit to continue on Dundas Street.' },
   { kind: 'drive', node: 'RBE' },
   { kind: 'drive', node: 'KE', say: 'At the next intersection, turn right onto Logan Avenue.' },
   { kind: 'drive', node: 'QE', say: 'At the stop sign, turn right onto Queen Street West.' },

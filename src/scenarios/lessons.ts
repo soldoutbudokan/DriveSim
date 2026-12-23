@@ -140,7 +140,7 @@ const lesson2: LessonDef = {
   spawn: { edgeId: 'uni1', s: 40, lane: 0 },
   tasks: [
     {
-      instruction: 'Drive south on University to King St and turn LEFT on the advanced green',
+      instruction: 'Drive south on University to Dundas St and turn LEFT on the advanced green',
       sub: 'The flashing left arrow protects your turn — signal early, wait for the arrow if needed',
       target: () => ({ x: 0, z: -150, r: 14 }),
       done: (env) => env.turns.some((t) => t.node === 'KU' && t.turn === 'left'),
@@ -320,7 +320,7 @@ const lesson4: LessonDef = {
   spawn: { edgeId: 'kg3', s: 30, lane: 0 },
   tasks: [
     {
-      instruction: 'On King St: change lanes RIGHT, then back LEFT',
+      instruction: 'On Dundas St: change lanes RIGHT, then back LEFT',
       sub: 'Each time: mirror (M) · signal (E/Q) · shoulder check (. or ,) · move',
       done: (env) => env.laneChanges.includes('right') && env.laneChanges.includes('left'),
       onComplete: (env) => {
@@ -340,7 +340,7 @@ const lesson4: LessonDef = {
       },
     },
     {
-      instruction: 'Roundabout: yield on entry, take the 2nd exit (King St continues east)',
+      instruction: 'Roundabout: yield on entry, take the 2nd exit (Dundas St continues east)',
       sub: 'Slow to ~30, yield to circulating traffic from your left, signal RIGHT as you pass the exit before yours',
       target: () => ({ x: 600, z: -150, r: 18 }),
       done: (env) => {
