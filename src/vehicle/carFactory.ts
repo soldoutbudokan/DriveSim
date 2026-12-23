@@ -21,6 +21,7 @@ import { lampAtlas } from './lampArt';
 import { livery } from './liveries';
 import { policeKit, taxiRoofLight, type Extras } from './extras';
 import { fan, heavyKit, type HeavyKit } from './heavy';
+import { buildCoach } from './coach';
 import { gapTexture } from './panelGaps';
 import { SEDAN, HATCH, CROSSOVER, SUV, MINIVAN, TAXI, POLICE, PICKUP, VAN, CUTAWAY, type Design } from './designs';
 import type { ShellRes } from './shell';
@@ -138,6 +139,13 @@ function contactShadow(L: number, W: number, axles: readonly number[], track: nu
  * sitting on y=0 (wheel contact).
  */
 export function buildCar(kind: CarKind, color: number): BuiltCar {
+  if (kind === 'schoolbus' || kind === 'firetruck') {
+    const rng = mulberry32(carSeq++ * 7919 + 13);
+    const plate = new THREE.MeshStandardMaterial({ map: ontarioPlate(ontarioSerial(rng)), roughness: 0.42, metalness: 0 });
+    const built = buildCoach(kind, plate);
+    built.root.add(contactShadow(built.dims.length, built.dims.width, [], 1));
+    return built;
+  }
   const design = DESIGNS[kind];
   if (!design) return buildLegacyCar(kind, color);
   return buildPassenger(kind, design, color);
