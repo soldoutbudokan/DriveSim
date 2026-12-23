@@ -1,20 +1,61 @@
 /**
- * Street furniture and civic landmarks: cobra-head streetlights on tapered
- * poles (with night light pools), wooden hydro poles with crossarms,
- * transformers and sagging wires, streetcar overhead catenary, hydrants,
- * Canada Post boxes, benches, bins, transit shelters, W-beam guardrails,
- * overhead sign gantries and high-mast highway lighting, the roundabout
- * island, construction props (barrels, jersey barriers, an excavator), the
- * lake with rippled water and a boardwalk, and a CN-Tower-style landmark
- * with a distant skyline.
+ * Street furniture and civic landmarks. The street hardware follows the
+ * Toronto research (see src/world/street/items.ts for the item builders):
+ * spun-concrete cobra-head streetlights (mostly orange HPS, ~20 % 3000 K
+ * LED) with elliptical night light pools split at the curb, residential
+ * acorn post-tops, weathered wooden hydro poles with crossarm, porcelain
+ * insulators, can transformers, secondary/telecom cables with sag and guy
+ * wires, yellow City hydrants with blue/green bonnets, Canada Post boxes,
+ * the Astral/Bell Coordinated Street Furniture family (multi-stream bins,
+ * wood-slat benches, enclosed shelters with backlit ads, info pillars,
+ * publication corrals), post-and-ring bike stands with locked bikes, Bike
+ * Share Toronto stations, Green P pay machines, TTC stop flags, A-frames,
+ * tree pits and cast-iron tactile plates. Also W-beam guardrails, overhead
+ * sign gantries, high-mast highway lighting, the roundabout island,
+ * construction props, the lake and the CN-Tower-style landmark + skyline.
+ *
+ * Everything static merges into one GeoBatch by material key (the legacy
+ * keys below plus the shared street library from street/streetMats.ts).
+ * Overhead wires are tubes in a distance-widened wire material.
  */
 
 import * as THREE from 'three';
 import { mulberry32, type V2 } from '../core/math';
 import type { CollisionWorld } from '../physics/collision';
 import { GeoBatch, metreBox, slab } from './batch';
-import { canvas, concreteSet, facadeSet, surfaceMaterial, tex, waterNormal } from './materials';
-import { signTexture, type SignKind } from './textures';
+import { SIDEWALK_W } from './network';
+import { concreteSet, facadeSet, surfaceMaterial, waterNormal } from './materials';
+import { signAtlasRect, signPlateSize, signTexture, type SignKind } from './textures';
+import { plate } from './street/atlas';
+import { streetMaterials, streetNight } from './street/streetMats';
+import { Parts, sagPoints, tube, rod } from './street/shapes';
+import { buildPoolMesh, poolMaterial, POOL_COLOR, type LampKind, type Pool } from './street/lights';
+import { poleSpec, radiusAt, buildPole, type PoleKind } from './street/poles';
+import {
+  acornPost,
+  aFrameParts,
+  benchParts,
+  bikeShareParts,
+  binParts,
+  concreteStreetlight,
+  galvStreetlight,
+  greenPParts,
+  guyWire,
+  hydrantParts,
+  hydroPoleParts,
+  infoPillarParts,
+  lockedBike,
+  postboxParts,
+  postRingParts,
+  pubCorralParts,
+  shelterParts,
+  tactileParts,
+  treePitParts,
+  ttcStopParts,
+  type PitKind,
+} from './street/items';
+import { AD_COUNT } from './street/decals';
+import type { BikeStyle } from './street/bicycle';
 
 const mats = new Map<string, THREE.Material>();
 const nightMats: THREE.MeshStandardMaterial[] = [];
@@ -28,16 +69,12 @@ function plain(key: string, color: number, rough = 0.6, metal = 0.5): THREE.Mesh
   return m;
 }
 
+/** Legacy keys still used by the landmark, roadside and props code (+ the street library). */
 function ensureMats(): void {
   if (mats.has('poleGrey')) return;
   plain('poleGrey', 0x8e949a, 0.45, 0.7);
   plain('poleDark', 0x3b3f45, 0.6, 0.6);
-  plain('wood', 0x6b5236, 0.9, 0);
-  plain('hydrant', 0xd6281c, 0.5, 0.2);
-  plain('postbox', 0xd1231f, 0.45, 0.3);
-  plain('benchWood', 0x7a5a3a, 0.85, 0);
   plain('benchIron', 0x2a2d31, 0.6, 0.5);
-  plain('bin', 0x4a4f55, 0.7, 0.4);
   plain('galv', 0xb4bcc4, 0.35, 0.85);
   plain('concrete', 0xb9b6ae, 0.9, 0);
   plain('orange', 0xf26a1b, 0.6, 0.05);
@@ -45,60 +82,14 @@ function ensureMats(): void {
   plain('yellowMachine', 0xe8a020, 0.55, 0.2);
   plain('track', 0x2a2a2a, 0.9, 0.1);
   plain('boardwalk', 0x8a6a48, 0.9, 0);
-  plain('insulator', 0x7f8a94, 0.5, 0.3);
   plain('shelterFrame', 0x2f3338, 0.5, 0.6);
   mats.set('shelterGlass', new THREE.MeshPhysicalMaterial({ color: 0xaac4d4, transparent: true, opacity: 0.32, roughness: 0.05, metalness: 0.1, side: THREE.DoubleSide, depthWrite: false }));
-  const lamp = new THREE.MeshStandardMaterial({ color: 0xf4f0e4, emissive: new THREE.Color(0xffe6b0), emissiveIntensity: 0, roughness: 0.4 });
+  const lamp = new THREE.MeshStandardMaterial({ color: 0xf4f0e4, emissive: new THREE.Color(0xffd29a), emissiveIntensity: 0, roughness: 0.4 });
   lamp.userData.night = 3.2;
   nightMats.push(lamp);
   mats.set('lampLens', lamp);
-  const ad = new THREE.MeshStandardMaterial({ map: adTexture(), emissive: new THREE.Color(0xffffff), emissiveMap: adTexture(), emissiveIntensity: 0, roughness: 0.5 });
-  ad.userData.night = 0.7;
-  nightMats.push(ad);
-  mats.set('ad', ad);
   mats.set('sidewalk', surfaceMaterial(concreteSet(), { color: 0xc9c6bf }));
-}
-
-let adTex: THREE.CanvasTexture | null = null;
-function adTexture(): THREE.CanvasTexture {
-  if (adTex) return adTex;
-  const [c, g] = canvas(256, 384);
-  g.fillStyle = '#1b4f8a';
-  g.fillRect(0, 0, 256, 384);
-  g.fillStyle = '#f5f7fa';
-  g.fillRect(16, 16, 224, 352);
-  g.fillStyle = '#1b4f8a';
-  g.font = '800 34px system-ui';
-  g.textAlign = 'center';
-  g.fillText('DriveTest', 128, 90);
-  g.font = '600 22px system-ui';
-  g.fillText('Book your', 128, 180);
-  g.fillText('road test', 128, 210);
-  g.fillStyle = '#d6281c';
-  g.fillRect(48, 250, 160, 60);
-  g.fillStyle = '#fff';
-  g.font = '700 26px system-ui';
-  g.fillText('ontario.ca', 128, 288);
-  adTex = tex(c, { repeat: false });
-  return adTex;
-}
-
-/* ------------------------------------------------------------------ */
-/* light pools (additive discs under streetlights at night)            */
-/* ------------------------------------------------------------------ */
-
-let poolTex: THREE.CanvasTexture | null = null;
-function lightPoolTexture(): THREE.CanvasTexture {
-  if (poolTex) return poolTex;
-  const [c, g] = canvas(128, 128);
-  const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-  grad.addColorStop(0, 'rgba(255,225,170,0.85)');
-  grad.addColorStop(0.5, 'rgba(255,215,150,0.3)');
-  grad.addColorStop(1, 'rgba(255,200,120,0)');
-  g.fillStyle = grad;
-  g.fillRect(0, 0, 128, 128);
-  poolTex = tex(c, { repeat: false });
-  return poolTex;
+  for (const [k, m] of streetMaterials()) if (!mats.has(k)) mats.set(k, m);
 }
 
 export interface FurnitureResult {
@@ -107,153 +98,308 @@ export interface FurnitureResult {
   poolMat: THREE.MeshBasicMaterial | null;
 }
 
+/** A pole registered for strapping signs / flags / blades to it. */
+export interface PoleRef {
+  x: number;
+  z: number;
+  /** Sidewalk height at the base. */
+  y: number;
+  kind: PoleKind | 'wood' | 'ttc';
+  H: number;
+  /** Radius at height h above the base. */
+  r(h: number): number;
+}
+
+const WIRE_R = 0.012;
+
 export class Furniture {
   readonly batch = new GeoBatch();
   readonly group = new THREE.Group();
+  /** Line segments (pairs) — rendered as thin wires at finish(). */
   readonly lines: THREE.Vector3[] = [];
+  /** Round light pools (legacy: highway masts). */
   readonly pools: Array<{ x: number; y: number; z: number; r: number }> = [];
+  /** Elliptical light pools, split at the curb. */
+  readonly poolSpecs: Pool[] = [];
+  /** Poles placed so far (signs, TTC flags and blades get strapped to them). */
+  readonly poles: PoleRef[] = [];
   constructor(private collision: CollisionWorld, private rng: () => number) {
     ensureMats();
     this.group.name = 'furniture';
   }
 
+  /** Place a local-space part set (local +Z → heading). */
+  place(p: Parts, x: number, y: number, z: number, heading: number): void {
+    p.commit(this.batch, x, y, z, heading);
+  }
+
   /* ---------------- lighting ---------------- */
 
-  streetlight(x: number, z: number, heading: number, y = 0, tall = false): void {
-    const b = this.batch;
-    const H = tall ? 12 : 9;
-    const arm = tall ? 3.2 : 2.4;
-    b.add('concrete', new THREE.CylinderGeometry(0.28, 0.32, 0.5, 10), x, y + 0.25, z);
-    b.add('poleGrey', new THREE.CylinderGeometry(0.07, 0.12, H, 10), x, y + H / 2, z);
-    // curved arm: quadratic tube from the pole top out over the road
-    const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(0, H - 0.3, 0), new THREE.Vector3(0, H + 0.9, arm * 0.55), new THREE.Vector3(0, H + 0.7, arm));
-    const tube = new THREE.TubeGeometry(curve, 8, 0.045, 6, false);
-    b.add('poleGrey', tube, x, y, z, heading);
-    // cobra head
-    const hx = x + Math.sin(heading) * arm;
-    const hz = z + Math.cos(heading) * arm;
-    b.add('poleDark', new THREE.BoxGeometry(0.34, 0.16, 0.8), hx, y + H + 0.68, hz, heading, 1, 1, 1, 0, 0);
-    b.add('lampLens', new THREE.BoxGeometry(0.26, 0.05, 0.5), hx, y + H + 0.58, hz, heading);
-    this.pools.push({ x: hx, y: y + 0.03, z: hz, r: tall ? 12 : 9 });
+  /**
+   * Cobra-head streetlight with its arm pointing along `heading` (toward the
+   * road). Two calling conventions:
+   * - legacy (no `opts`): `y` is the ROAD elevation and the pole stands at
+   *   the back of the sidewalk, SIDEWALK_W - 0.5 m behind the curb face (how
+   *   props.ts places them); highway (`tall`) poles stand on the shoulder.
+   * - with `opts`: `y` is the surface the pole stands on (the sidewalk top
+   *   for city streets) and `opts.curbDist` is the distance from the pole to
+   *   the curb face along the arm. The night light pool is split at the
+   *   curb between road and sidewalk height.
+   */
+  streetlight(x: number, z: number, heading: number, y = 0, tall = false, opts?: { curbDist?: number; lamp?: LampKind }): void {
+    const legacy = !opts;
+    const curbDist = opts?.curbDist ?? (legacy ? SIDEWALK_W - 0.5 : 0.7);
+    // legacy city poles: lift the base from the road onto the walk
+    const yBase = legacy && !tall ? y + 0.14 : y;
+    const p = new Parts();
+    const kind: LampKind = opts?.lamp ?? (this.rng() < 0.2 ? 'led' : 'hps');
+    const H = tall ? 12 : 9.4 + this.rng() * 1.2;
+    // the arm reaches ~1.5 m past the curb over the road
+    const arm = tall ? 3.2 : Math.min(3.6, Math.max(2.0, curbDist + 1.3 + this.rng() * 0.4));
+    const head = tall ? galvStreetlight(p, H, arm, kind, this.rng()) : concreteStreetlight(p, H, arm, kind, this.rng());
+    this.place(p, x, yBase, z, heading);
+    const fx = Math.sin(heading);
+    const fz = Math.cos(heading);
+    const hx = x + fx * head.z;
+    const hz = z + fz * head.z;
+    // ellipse elongated along the street (perpendicular to the arm)
+    this.poolSpecs.push({
+      x: hx + fx * 0.6,
+      z: hz + fz * 0.6,
+      dx: fz,
+      dz: -fx,
+      ra: tall ? 15 : 10.5,
+      rb: tall ? 11 : 7.5,
+      yRoad: tall ? y + 0.03 : yBase - 0.12,
+      curb: tall ? undefined : { px: x + fx * curbDist, pz: z + fz * curbDist, nx: -fx, nz: -fz, yWalk: yBase },
+      color: POOL_COLOR[kind],
+      strength: kind === 'led' ? 0.8 : 1,
+    });
+    const spec = poleSpec(tall ? 'galv' : 'conc', H);
+    this.poles.push({ x, z, y: yBase, kind: tall ? 'galv' : 'conc', H, r: (h) => radiusAt(spec, h) });
+    this.collision.addCircle({ x, z, r: spec.r0 + 0.03, tag: 'pole' });
+  }
+
+  /** Residential acorn post-top lantern (pedestrian scale). */
+  acorn(x: number, z: number, y = 0, H = 4.3): void {
+    const p = new Parts();
+    const lamp = acornPost(p, H);
+    this.place(p, x, y, z, this.rng() * Math.PI);
+    this.poolSpecs.push({ x, z, dx: 1, dz: 0, ra: 5.5, rb: 5.5, yRoad: y, color: POOL_COLOR.mh, strength: 0.55 });
+    void lamp;
+    this.collision.addCircle({ x, z, r: 0.2, tag: 'pole' });
   }
 
   highMast(x: number, z: number): void {
     const b = this.batch;
     const H = 26;
     b.add('concrete', new THREE.CylinderGeometry(0.6, 0.7, 0.8, 12), x, 0.4, z);
-    b.add('poleGrey', new THREE.CylinderGeometry(0.12, 0.3, H, 10), x, H / 2, z);
+    b.add('zinc', new THREE.CylinderGeometry(0.12, 0.3, H, 10), x, H / 2, z);
     b.add('poleDark', new THREE.TorusGeometry(1.1, 0.05, 6, 16), x, H - 0.5, z, 0, 1, 1, 1, Math.PI / 2);
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2;
-      b.add('lampLens', new THREE.BoxGeometry(0.5, 0.2, 0.5), x + Math.cos(a) * 1.1, H - 0.7, z + Math.sin(a) * 1.1, -a);
+      b.add('cobraLED', new THREE.BoxGeometry(0.55, 0.22, 0.55), x + Math.cos(a) * 1.1, H - 0.6, z + Math.sin(a) * 1.1, -a);
+      b.add('lampLED', new THREE.BoxGeometry(0.45, 0.02, 0.45), x + Math.cos(a) * 1.1, H - 0.72, z + Math.sin(a) * 1.1, -a);
     }
     this.pools.push({ x, y: 0.03, z, r: 30 });
   }
 
   /* ---------------- hydro poles + wires ---------------- */
 
+  /**
+   * Wooden hydro pole; `heading` points from the pole across the road (the
+   * crossarm runs that way). Returns world attachment points: three
+   * primaries, the secondary triplex and the telecom cable.
+   */
   hydroPole(x: number, z: number, heading: number, transformer: boolean, y = 0): THREE.Vector3[] {
-    const b = this.batch;
-    const H = 10.5;
-    b.add('wood', new THREE.CylinderGeometry(0.13, 0.17, H, 8), x, y + H / 2, z);
-    const armY = y + H - 0.6;
-    b.add('wood', new THREE.BoxGeometry(2.0, 0.1, 0.1), x, armY, z, heading);
-    const pts: THREE.Vector3[] = [];
-    for (const dx of [-0.85, 0, 0.85]) {
-      const px = x + Math.cos(heading) * dx;
-      const pz = z - Math.sin(heading) * dx;
-      b.add('insulator', new THREE.CylinderGeometry(0.05, 0.06, 0.18, 6), px, armY + 0.14, pz);
-      pts.push(new THREE.Vector3(px, armY + 0.22, pz));
-    }
-    // lower communication cable point
-    pts.push(new THREE.Vector3(x + Math.cos(heading) * 0.15, y + H - 2.4, z - Math.sin(heading) * 0.15));
-    if (transformer) {
-      b.add('poleDark', new THREE.CylinderGeometry(0.32, 0.32, 0.9, 10), x + Math.cos(heading) * 0.42, y + H - 1.7, z - Math.sin(heading) * 0.42);
-    }
+    const p = new Parts();
+    const H = 11 + this.rng() * 1.6;
+    const local = hydroPoleParts(p, H, transformer, this.rng());
+    // local +X (crossarm) → heading
+    const ry = heading - Math.PI / 2;
+    this.place(p, x, y, z, ry);
+    const c = Math.cos(ry);
+    const s = Math.sin(ry);
+    this.poles.push({ x, z, y, kind: 'wood', H, r: (h) => 0.17 - (0.05 * h) / H });
     this.collision.addCircle({ x, z, r: 0.22, tag: 'pole' });
-    return pts;
+    return local.map((v) => new THREE.Vector3(x + v.x * c + v.z * s, y + v.y, z - v.x * s + v.z * c));
   }
 
-  /** Sagging wires between matching attachment points of two poles. */
+  /** Guy wire from a pole (at x,z) to an anchor `d` m away along `heading`. */
+  guy(x: number, z: number, heading: number, y: number, fromY: number, d: number): void {
+    const p = new Parts();
+    guyWire(p, fromY, d);
+    this.place(p, x, y, z, heading);
+  }
+
+  /** Sagging wires between matching attachment points of two poles (tubes, distance-widened). */
   wires(a: THREE.Vector3[], b: THREE.Vector3[], sag = 0.6): void {
     const n = Math.min(a.length, b.length);
     for (let i = 0; i < n; i++) {
-      const segs = 8;
-      let prev = a[i];
-      for (let k = 1; k <= segs; k++) {
-        const t = k / segs;
-        const p = new THREE.Vector3().lerpVectors(a[i], b[i], t);
-        p.y -= sag * 4 * t * (1 - t);
-        this.lines.push(prev, p);
-        prev = p;
-      }
+      const pts = sagPoints(a[i], b[i], sag * (0.85 + (i % 3) * 0.12), 10);
+      const path: THREE.Vector3[] = [pts[0]];
+      for (let k = 1; k < pts.length; k += 2) path.push(pts[k]);
+      // telecom (last) and secondary cables are thicker than the bare primaries
+      const r = i >= n - 1 ? 0.02 : i === n - 2 ? 0.016 : WIRE_R;
+      this.wireBatch.add('wire', tube(path, r, 4, 2, false));
     }
   }
 
   /* ---------------- small furniture ---------------- */
 
-  hydrant(x: number, z: number, y = 0): void {
-    const b = this.batch;
-    b.add('hydrant', new THREE.CylinderGeometry(0.14, 0.16, 0.62, 10), x, y + 0.31, z);
-    b.add('hydrant', new THREE.SphereGeometry(0.15, 10, 8), x, y + 0.66, z);
-    b.add('hydrant', new THREE.CylinderGeometry(0.06, 0.06, 0.12, 8), x, y + 0.86, z);
-    b.add('hydrant', new THREE.CylinderGeometry(0.06, 0.06, 0.16, 8), x + 0.18, y + 0.45, z, 0, 1, 1, 1, 0, Math.PI / 2);
-    b.add('hydrant', new THREE.CylinderGeometry(0.06, 0.06, 0.16, 8), x - 0.18, y + 0.45, z, 0, 1, 1, 1, 0, Math.PI / 2);
-    b.add('hydrant', new THREE.CylinderGeometry(0.08, 0.08, 0.16, 8), x, y + 0.42, z + 0.18, 0, 1, 1, 1, Math.PI / 2);
+  hydrant(x: number, z: number, y = 0, heading?: number): void {
+    const p = new Parts();
+    hydrantParts(p, this.rng() < 0.6 ? 'hydrantBlue' : 'hydrantGreen');
+    this.place(p, x, y, z, heading ?? this.rng() * Math.PI * 2);
     this.collision.addCircle({ x, z, r: 0.2, tag: 'hydrant' });
   }
 
   postbox(x: number, z: number, heading: number, y = 0): void {
-    const b = this.batch;
-    b.add('postbox', new THREE.BoxGeometry(0.62, 1.0, 0.5), x, y + 0.6, z, heading);
-    b.add('postbox', new THREE.CylinderGeometry(0.25, 0.25, 0.62, 12), x, y + 1.1, z, heading, 1, 1, 1, 0, Math.PI / 2);
-    b.add('poleDark', new THREE.BoxGeometry(0.36, 0.04, 0.1), x + Math.sin(heading) * 0.24, y + 1.0, z + Math.cos(heading) * 0.24, heading);
-    b.add('poleDark', new THREE.BoxGeometry(0.5, 0.1, 0.4), x, y + 0.05, z, heading);
+    const p = new Parts();
+    postboxParts(p);
+    this.place(p, x, y, z, heading);
     this.collision.addCircle({ x, z, r: 0.35, tag: 'postbox' });
   }
 
+  /** CSF bench; the backrest is toward `heading` (people sit facing away from it). */
   bench(x: number, z: number, heading: number, y = 0): void {
-    const b = this.batch;
-    for (let i = 0; i < 4; i++) {
-      const dz = -0.18 + i * 0.12;
-      b.add('benchWood', new THREE.BoxGeometry(1.8, 0.04, 0.09), x + Math.cos(heading) * 0 - Math.sin(heading) * dz, y + 0.45, z - Math.cos(heading) * dz, heading);
-      b.add('benchWood', new THREE.BoxGeometry(1.8, 0.09, 0.04), x - Math.sin(heading) * -0.24, y + 0.62 + i * 0.1, z - Math.cos(heading) * -0.24, heading);
-    }
-    for (const dx of [-0.8, 0.8]) {
-      const px = x + Math.cos(heading) * dx;
-      const pz = z - Math.sin(heading) * dx;
-      b.add('benchIron', new THREE.BoxGeometry(0.06, 0.45, 0.5), px, y + 0.22, pz, heading);
-      b.add('benchIron', new THREE.BoxGeometry(0.06, 0.5, 0.06), px - Math.sin(heading) * -0.24, y + 0.7, pz - Math.cos(heading) * -0.24, heading);
-    }
+    const p = new Parts();
+    benchParts(p);
+    this.place(p, x, y, z, heading);
   }
 
-  bin(x: number, z: number, y = 0): void {
-    const b = this.batch;
-    b.add('bin', new THREE.CylinderGeometry(0.3, 0.26, 0.95, 12), x, y + 0.48, z);
-    b.add('poleDark', new THREE.CylinderGeometry(0.32, 0.32, 0.12, 12), x, y + 1.0, z);
-    b.add('poleDark', new THREE.SphereGeometry(0.3, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), x, y + 1.02, z);
+  /** WR-series multi-stream litter bin; openings face `heading` (default: random quarter turn). */
+  bin(x: number, z: number, y = 0, heading?: number): void {
+    const p = new Parts();
+    binParts(p, this.rng() < 0.6 ? 3 : 2, this.rng() < 0.4);
+    this.place(p, x, y, z, heading ?? Math.floor(this.rng() * 4) * (Math.PI / 2));
+    this.collision.addCircle({ x, z, r: 0.45, tag: 'furniture' });
   }
 
+  /** Enclosed transit shelter; `heading` points from the back glass toward the curb. */
   shelter(x: number, z: number, heading: number, y = 0): void {
-    const b = this.batch;
-    const W = 4.0;
-    const D = 1.6;
-    const H = 2.5;
-    const R = (dx: number, dz: number): [number, number] => [x + Math.cos(heading) * dx + Math.sin(heading) * dz, z - Math.sin(heading) * dx + Math.cos(heading) * dz];
-    for (const [dx, dz] of [[-W / 2, -D / 2], [W / 2, -D / 2], [-W / 2, D / 2], [W / 2, D / 2]]) {
-      const [px, pz] = R(dx, dz);
-      b.add('shelterFrame', new THREE.BoxGeometry(0.08, H, 0.08), px, y + H / 2, pz, heading);
+    const p = new Parts();
+    shelterParts(p, 4.2, 1.5, Math.floor(this.rng() * AD_COUNT), this.rng() < 0.5 ? 1 : -1);
+    this.place(p, x, y, z, heading);
+    this.collision.addOBB({ x, z, heading, halfW: 2.2, halfL: 0.78, tag: 'shelter' });
+  }
+
+  infoPillar(x: number, z: number, heading: number, y = 0): void {
+    const p = new Parts();
+    infoPillarParts(p, Math.floor(this.rng() * AD_COUNT));
+    this.place(p, x, y, z, heading);
+    this.collision.addOBB({ x, z, heading, halfW: 0.65, halfL: 0.18, tag: 'furniture' });
+  }
+
+  pubCorral(x: number, z: number, heading: number, y = 0, n: 2 | 4 = 2): void {
+    const p = new Parts();
+    pubCorralParts(p, n, Math.floor(this.rng() * 8));
+    this.place(p, x, y, z, heading);
+    this.collision.addOBB({ x, z, heading, halfW: n * 0.25 + 0.05, halfL: 0.25, tag: 'furniture' });
+  }
+
+  /**
+   * Post-and-ring bike stand; `heading` = street direction (the ring is
+   * parallel to the curb). `bikes` = how many bikes are locked to it (0–2).
+   */
+  postRing(x: number, z: number, heading: number, y = 0, bikes = 0): void {
+    const p = new Parts();
+    postRingParts(p);
+    const styles: BikeStyle[] = ['diamond', 'diamond', 'mixte'];
+    const cols = ['bikeBlack', 'bikeGrey', 'bikeNavy', 'bikeRed', 'bikeTeal', 'bikeCream', 'bikeBlack'];
+    const sides: Array<1 | -1> = this.rng() < 0.5 ? [1, -1] : [-1, 1];
+    for (let i = 0; i < Math.min(2, bikes); i++) {
+      const st = styles[Math.floor(this.rng() * styles.length)];
+      lockedBike(p, sides[i], st, cols[Math.floor(this.rng() * cols.length)], (this.rng() - 0.5) * 0.3);
     }
-    b.add('shelterFrame', new THREE.BoxGeometry(W + 0.3, 0.12, D + 0.3), x, y + H + 0.06, z, heading);
-    b.add('shelterGlass', new THREE.BoxGeometry(W - 0.2, H - 0.2, 0.02), ...R(0, -D / 2), heading);
-    b.add('shelterGlass', new THREE.BoxGeometry(0.02, H - 0.2, D - 0.2), ...R(-W / 2, 0), heading);
-    b.add('ad', new THREE.BoxGeometry(0.06, 1.8, 1.2), ...R(W / 2, 0), heading);
-    this.bench(...R(0, -D / 2 + 0.35), heading, y);
-    this.collision.addOBB({ x, z, heading, halfW: W / 2, halfL: D / 2, tag: 'shelter' });
+    this.place(p, x, y, z, heading);
+    this.collision.addCircle({ x, z, r: 0.12, tag: 'pole' });
+  }
+
+  /** Bike Share Toronto station: docks run along `heading` from (x, z); bikes latch on the -X side. */
+  bikeShareStation(x: number, z: number, heading: number, y = 0, docks = 11, angle = 0): void {
+    const p = new Parts();
+    const fill = 0.55 + this.rng() * 0.3;
+    const { length } = bikeShareParts(p, docks, () => (this.rng() < fill ? (this.rng() < 0.6 ? 'orange' : 'black') : null), angle);
+    this.place(p, x, y, z, heading);
+    const fx = Math.sin(heading);
+    const fz = Math.cos(heading);
+    this.collision.addOBB({ x: x + fx * (length / 2 - 0.3), z: z + fz * (length / 2 - 0.3), heading, halfW: 0.5, halfL: length / 2, tag: 'furniture' });
+  }
+
+  /** Green P solar pay-by-plate machine; screen faces `heading`. */
+  greenP(x: number, z: number, heading: number, y = 0): void {
+    const p = new Parts();
+    greenPParts(p);
+    this.place(p, x, y, z, heading);
+    this.collision.addCircle({ x, z, r: 0.25, tag: 'furniture' });
+  }
+
+  /**
+   * TTC stop flag. With `pole` the flag is strapped to that registered pole,
+   * otherwise it gets its own grey post. `heading` = the street direction;
+   * the flag sticks out toward `side` (+1 = left of heading).
+   */
+  ttcStop(x: number, z: number, heading: number, y = 0, route = '501', name = 'Queen', pole?: PoleRef): void {
+    const p = new Parts();
+    ttcStopParts(p, route, name, pole ? pole.r(2.6) : null);
+    // flag sticks out along local +X: point it toward the road (caller passes heading so +X = road)
+    this.place(p, pole ? pole.x : x, pole ? pole.y : y, pole ? pole.z : z, heading);
+    if (!pole) this.collision.addCircle({ x, z, r: 0.08, tag: 'pole' });
+  }
+
+  /** Chalkboard A-frame in the frontage zone; faces ±heading. */
+  aFrame(x: number, z: number, heading: number, y = 0): void {
+    const p = new Parts();
+    aFrameParts(p, Math.floor(this.rng() * 5));
+    this.place(p, x, y, z, heading);
+  }
+
+  /** Tree pit (grate / open soil / pebbles) in the walk; returns the trunk spot. */
+  treePit(x: number, z: number, heading: number, y = 0, kind: PitKind = 'open', size = 1.3): { x: number; z: number } {
+    const p = new Parts();
+    treePitParts(p, kind, size);
+    this.place(p, x, y, z, heading);
+    return { x, z };
+  }
+
+  /** Cast-iron tactile plate (w across × d deep); `heading` = direction of travel down the ramp. */
+  tactilePlate(x: number, z: number, heading: number, y = 0, w = 1.5, d = 0.6, aged = false): void {
+    const p = new Parts();
+    tactileParts(p, w, d, aged);
+    this.place(p, x, y + 0.004, z, heading);
+  }
+
+  /** Stack of regulatory plates strapped to a registered pole, facing `faceHeading`, top at `yTop` above its base. */
+  poleSigns(pole: PoleRef, faceHeading: number, yTop: number, list: Array<[SignKind, string]>): void {
+    const p = new Parts();
+    let y = yTop;
+    for (const [kind, text] of list) {
+      const [w, h] = signPlateSize(kind);
+      const r = pole.r(y - h / 2);
+      const pl = plate(w, h, signAtlasRect(kind, text), null, { r: 0.015 });
+      p.add('signFace', pl.face, 0, y - h / 2, r + 0.02);
+      p.add('signBack', pl.rim, 0, y - h / 2, r + 0.02);
+      for (const f of [0.25, 0.75]) p.add('band', new THREE.CylinderGeometry(r + 0.004, r + 0.004, 0.02, 12, 1, true), 0, y - h * f, 0);
+      y -= h + 0.03;
+    }
+    this.place(p, pole.x, pole.y, pole.z, faceHeading);
+  }
+
+  /** Standalone round galvanized sign post (for signs / blades where no pole is near). */
+  signPole(x: number, z: number, y = 0, H = 3.2): PoleRef {
+    const p = new Parts();
+    p.add(this.rng() < 0.5 ? 'zinc' : 'zincAged', new THREE.CylinderGeometry(0.04, 0.045, H, 10), 0, H / 2, 0);
+    p.add('zinc', new THREE.CylinderGeometry(0.03, 0.04, 0.03, 10), 0, H + 0.015, 0);
+    p.add('anchor', new THREE.CylinderGeometry(0.08, 0.08, 0.012, 10), 0, 0.006, 0);
+    this.place(p, x, y, z, 0);
+    const ref: PoleRef = { x, z, y, kind: 'galv', H, r: () => 0.042 };
+    this.poles.push(ref);
+    this.collision.addCircle({ x, z, r: 0.06, tag: 'pole' });
+    return ref;
   }
 
   /* ---------------- roads-side structures ---------------- */
-
   /** W-beam guardrail along a polyline at a lateral offset over [s0, s1]: posts + one continuous beam strip. */
   guardrail(poly: V2[], offset: number, s0: number, s1: number, elev: (s: number) => number, sampleAt: (s: number) => { point: V2; dir: V2 }): void {
     const b = this.batch;
@@ -320,7 +466,7 @@ export class Furniture {
     }
   }
 
-  /** Sign on a square post with a dark backing plate. */
+  /** Sign on a square galvanized post (atlas-batched face + aluminium back). */
   signPost(x: number, z: number, y: number, faceHeading: number, kind: SignKind, text = '', scale = 0.62, postH = 2.4): void {
     const b = this.batch;
     b.add('galv', new THREE.BoxGeometry(0.06, postH, 0.06), x, y + postH / 2, z);
@@ -328,11 +474,13 @@ export class Furniture {
     const aspect = (t.image as HTMLCanvasElement).height / (t.image as HTMLCanvasElement).width;
     const fh = scale * aspect;
     const fy = y + postH - fh / 2 + 0.1;
-    const face = new THREE.Mesh(new THREE.PlaneGeometry(scale, fh), new THREE.MeshStandardMaterial({ map: t, roughness: 0.45, metalness: 0.1 }));
-    face.position.set(x + Math.sin(faceHeading) * 0.035, fy, z + Math.cos(faceHeading) * 0.035);
-    face.rotation.y = faceHeading;
-    this.group.add(face);
-    b.add('poleDark', new THREE.BoxGeometry(scale, fh, 0.04), x, fy, z, faceHeading);
+    const p = new Parts();
+    const pl = plate(scale, fh, signAtlasRect(kind, text), null, { r: Math.min(0.03, scale * 0.04) });
+    p.add('signFace', pl.face, 0, fy - y, 0.04);
+    p.add('signBack', pl.rim, 0, fy - y, 0.04);
+    // two clamp brackets to the post
+    for (const dy of [-fh * 0.3, fh * 0.3]) p.add('band', new THREE.BoxGeometry(0.1, 0.03, 0.05), 0, fy - y + dy, 0.012);
+    this.place(p, x, y, z, faceHeading);
   }
 
   roundaboutIsland(cx: number, cz: number, r: number): TreeSpotLike[] {
@@ -470,30 +618,25 @@ export class Furniture {
 
   /* ---------------- finish ---------------- */
 
+  private wireBatch = new GeoBatch();
+
   finish(parent: THREE.Group): FurnitureResult {
+    // straight line segments pushed by callers (catenary, droppers) become thin wires too
+    for (let i = 0; i + 1 < this.lines.length; i += 2) {
+      const a = this.lines[i];
+      const c = this.lines[i + 1];
+      if (a.distanceToSquared(c) < 1e-6) continue;
+      const r = rod(a, c, 0.0075, 0.0075, 4);
+      this.wireBatch.addM('wire', r.geo, r.m);
+    }
     this.batch.build(mats, this.group);
-    if (this.lines.length) {
-      const geo = new THREE.BufferGeometry().setFromPoints(this.lines);
-      const wires = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0x1c1c20 }));
-      wires.frustumCulled = false;
-      this.group.add(wires);
-    }
-    let poolMat: THREE.MeshBasicMaterial | null = null;
-    if (this.pools.length) {
-      poolMat = new THREE.MeshBasicMaterial({ map: lightPoolTexture(), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
-      const geo = new THREE.PlaneGeometry(1, 1);
-      geo.rotateX(-Math.PI / 2);
-      const inst = new THREE.InstancedMesh(geo, poolMat, this.pools.length);
-      const m4 = new THREE.Matrix4();
-      this.pools.forEach((p, i) => {
-        m4.makeScale(p.r * 2, 1, p.r * 2).setPosition(p.x, p.y, p.z);
-        inst.setMatrixAt(i, m4);
-      });
-      inst.renderOrder = 5;
-      this.group.add(inst);
-    }
+    this.wireBatch.build(mats, this.group, { shadows: false, receive: false });
+    const pools: Pool[] = [...this.poolSpecs];
+    for (const p of this.pools) pools.push({ x: p.x, z: p.z, dx: 1, dz: 0, ra: p.r, rb: p.r, yRoad: p.y - 0.03, color: POOL_COLOR.led, strength: 0.7 });
+    const mesh = buildPoolMesh(pools);
+    if (mesh) this.group.add(mesh);
     parent.add(this.group);
-    return { group: this.group, nightMats, poolMat };
+    return { group: this.group, nightMats, poolMat: poolMaterial() };
   }
 }
 
@@ -503,9 +646,10 @@ export interface TreeSpotLike {
   scale?: number;
 }
 
+/** Night factor (0 day … 1 night): legacy glows + the street library emissives and light pools. */
 export function furnitureNight(res: FurnitureResult, f: number): void {
   for (const m of res.nightMats) m.emissiveIntensity = f * (m.userData.night ?? 1);
-  if (res.poolMat) res.poolMat.opacity = f * 0.55;
+  streetNight(f);
 }
 
 export { mulberry32 };

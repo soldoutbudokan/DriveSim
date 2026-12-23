@@ -1,21 +1,44 @@
 /**
  * Ontario traffic signals: per-node phase controllers with protected-left
  * ("advanced green" left arrow) phases, amber + all-red clearance and
- * pedestrian walk phases. Each approach gets a Toronto-style mast-arm
- * assembly: a tapered pole on the far-right corner, a horizontal arm over
- * the roadway carrying the primary head (black housing, visors, yellow
- * backboard, optional arrow section), a secondary head on the pole,
- * pedestrian walk/hand heads with push buttons, and street-lighting on the
- * arm. Lens materials are shared per controller axis so every lit lens of
- * the same colour is one draw call. Also the PXO (pedestrian crossover)
- * beacons.
+ * pedestrian walk phases, dressed as a downtown Toronto intersection:
+ *
+ *  - one pole per corner, set 0.75 m behind both curbs: galvanized tapered
+ *    octagonal (55 %), spun concrete (30 %) or black-painted (15 %), most
+ *    carrying a davit-arm cobra-head streetlight;
+ *  - per approach a PRIMARY head on the far-right pole, hung from a short
+ *    1.8 m aluminium arm rising 25° so it sits over the curb lane at 4.9 m
+ *    clearance, a SECONDARY head on the far-left pole (higher, 1.2 m arm)
+ *    and a low AUXILIARY 200 mm head on the far-right pole at ~2.9 m;
+ *  - Toronto-yellow housings and yellow backboards, 12-8-8 / 12-12-12 /
+ *    8-8-8 heads, black visor interiors, a bottom green-arrow section on
+ *    approaches with a protected-left phase plus the LEFT TURN SIGNAL sign;
+ *  - two countdown pedestrian heads + APS pushbuttons per corner;
+ *  - the oversized blue street-name sign on each far-right pole naming the
+ *    cross street, time-of-day turn bans with tabs, a controller cabinet
+ *    (often art-wrapped), occasional red-light cameras.
+ *
+ * All lenses live in one LensBank (one draw call, per-slot state texture)
+ * and all pedestrian faces in one PedBank. Also the Level 1 PXO
+ * (pedestrian crossover): internally lit overhead X boxes on mast arms with
+ * four wig-wag amber beacons, side signs and pushbuttons.
  */
 
 import * as THREE from 'three';
-import type { RoadNetwork, NodeRT } from './network';
+import type { EdgeRT, NodeRT, RoadNetwork } from './network';
 import { compassOf } from './network';
-import { signTexture } from './textures';
+import { signAtlasRect, signPlateSize, type SignKind } from './textures';
 import { GeoBatch } from './batch';
+import { plate, decalQuad } from './street/atlas';
+import { LensBank, PedBank, PED_HAND, PED_WALK, pedCountCell, encodeSlot } from './street/lenses';
+import { apsButton, hanger, pedHead, sideBracket, strap, vehicleHead, visor, PED_HEAD, type HeadSlots, type HeadType } from './street/signalHeads';
+import { CORNER_SETBACK, farQuads, nodeCorners, OPPOSITE, DIR_VEC, legHalfToward, type Dir4, type NodeCorners, type Quadrant } from './street/corners';
+import { Parts, addRod, rbox } from './street/shapes';
+import { buildPole, poleSpec, radiusAt, type PoleKind, type PoleSpec } from './street/poles';
+import { buildPoolMesh, cobraHead, davitArm, POOL_COLOR, type LampKind, type Pool } from './street/lights';
+import { streetMaterials } from './street/streetMats';
+import { bladeSpecFor, oversizedSign } from './street/streetNames';
+import { artWrapRect, cabinetPlainRect } from './street/decals';
 
 export type Compass = 'N' | 'S' | 'E' | 'W';
 
@@ -35,14 +58,10 @@ interface Phase {
   ew: 'red' | 'amber' | 'green' | 'arrow';
 }
 
-interface AxisMats {
-  red: THREE.MeshStandardMaterial;
-  amber: THREE.MeshStandardMaterial;
-  green: THREE.MeshStandardMaterial;
-  arrow: THREE.MeshStandardMaterial;
-  /** Pedestrian heads for people crossing the OTHER axis (walk with this axis' green). */
-  walk: THREE.MeshStandardMaterial;
-  hand: THREE.MeshStandardMaterial;
+/** Lens / ped-face slots driven by one controller axis. */
+interface AxisSlots extends HeadSlots {
+  /** Pedestrian heads for people walking parallel to this axis (walk with its green). */
+  ped: number[];
 }
 
 interface Controller {
@@ -50,41 +69,133 @@ interface Controller {
   phases: Phase[];
   cycle: number;
   offset: number;
-  ns: AxisMats;
-  ew: AxisMats;
+  ns: AxisSlots;
+  ew: AxisSlots;
 }
 
-function lensMat(color: number, base = 0x151617): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({
-    color: base,
-    roughness: 0.35,
-    metalness: 0.05,
-    emissive: new THREE.Color(color),
-    emissiveIntensity: 0,
-  });
+interface PxoBeacons {
+  a: number[];
+  b: number[];
 }
 
-const HEAD_W = 0.36;
-const SECTION = 0.4;
+/* ------------------------------------------------------------------ */
+/* deterministic layout                                                */
+/* ------------------------------------------------------------------ */
+
+/** Stable [0,1) hash of a string (+ salt) for per-node variety. */
+export function hash01(s: string, salt = 0): number {
+  let h = 2166136261 ^ salt;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  h ^= h >>> 13;
+  h = Math.imul(h, 0x5bd1e995);
+  h ^= h >>> 15;
+  return (h >>> 0) / 4294967296;
+}
+
+export interface CornerPole {
+  nodeId: string;
+  quad: Quadrant;
+  x: number;
+  z: number;
+  /** Sidewalk surface height at the pole. */
+  y: number;
+  spec: PoleSpec;
+  variant: number;
+  /** Travel direction whose PRIMARY head is on this pole (far-right corner). */
+  primary?: Dir4;
+  /** Travel direction whose SECONDARY head is on this pole (far-left corner). */
+  secondary?: Dir4;
+  /** Crossings ending here: across the N/S street (head faces -sx) and across the E/W street (faces -sz). */
+  crossNS: boolean;
+  crossEW: boolean;
+}
+
+export interface NodePlan {
+  node: NodeRT;
+  nc: NodeCorners;
+  poles: CornerPole[];
+  approaches: Set<Dir4>;
+  poleKind: PoleKind;
+}
+
+const WALK_Y = 0.14;
+
+function nodeElevation(node: NodeRT): number {
+  const e = node.edges[0];
+  if (!e) return 0;
+  return e.def.from === node.def.id ? e.elev(0) : e.elev(e.len);
+}
+
+/** Corner-pole plan for one signalized node (shared with the street-name sign placement). */
+export function planSignalNode(net: RoadNetwork, node: NodeRT): NodePlan {
+  const nc = nodeCorners(net, node);
+  const approaches = new Set<Dir4>();
+  for (const lane of node.inbound) approaches.add(compassOf(net.laneHeading(lane, lane.len - 2)));
+  const id = node.def.id;
+  const hk = hash01(id, 7);
+  const poleKind: PoleKind = hk < 0.55 ? 'galv' : hk < 0.85 ? 'conc' : 'black';
+  const y = nodeElevation(node) + WALK_Y;
+  const poles: CornerPole[] = [];
+  const crosswalks = !node.def.noCrosswalk;
+  for (const q of nc.quads) {
+    const cp: CornerPole = {
+      nodeId: id,
+      quad: q,
+      x: q.x,
+      z: q.z,
+      y,
+      spec: poleSpec(poleKind, poleKind === 'conc' ? 10 : poleKind === 'galv' ? 8.8 : 8.2),
+      variant: hash01(id, 11 + q.sx * 3 + q.sz),
+      crossNS: crosswalks && nc.legs.has(q.sz < 0 ? 'N' : 'S'),
+      crossEW: crosswalks && nc.legs.has(q.sx > 0 ? 'E' : 'W'),
+    };
+    poles.push(cp);
+  }
+  for (const t of approaches) {
+    const fq = farQuads(nc, t);
+    const pr = poles.find((p) => p.quad === fq.right)!;
+    const sc = poles.find((p) => p.quad === fq.left)!;
+    pr.primary = t;
+    sc.secondary = t;
+  }
+  return { node, nc, poles: poles.filter((p) => p.primary || p.secondary || p.crossNS || p.crossEW), approaches, poleKind };
+}
+
+/** Every signal corner pole in the network (for banding street-name blades to them). */
+export function signalCornerPoles(net: RoadNetwork): CornerPole[] {
+  const out: CornerPole[] = [];
+  for (const node of net.nodes.values()) if (node.def.control === 'signal') out.push(...planSignalNode(net, node).poles);
+  return out;
+}
+
+/* ------------------------------------------------------------------ */
+/* signal system                                                       */
+/* ------------------------------------------------------------------ */
+
+const ARM_PRIMARY = 1.8;
+const ARM_SECONDARY = 1.2;
+const ARM_RISE = Math.tan((25 * Math.PI) / 180);
+/** Head-assembly clearance above the pavement (to the bottom of the backboard). */
+const CLEARANCE = 4.9;
 
 export class SignalSystem {
   readonly group = new THREE.Group();
   private controllers = new Map<string, Controller>();
-  private pxoBeacons: THREE.MeshStandardMaterial[] = [];
   private batch = new GeoBatch();
   private lensBatch = new GeoBatch();
-  private lensMats = new Map<string, THREE.Material>();
-  private staticMats = new Map<string, THREE.Material>([
-    ['pole', new THREE.MeshStandardMaterial({ color: 0x5c6167, roughness: 0.45, metalness: 0.7 })],
-    ['housing', new THREE.MeshStandardMaterial({ color: 0x17181a, roughness: 0.6, metalness: 0.3 })],
-    ['board', new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.7 })],
-    ['boardEdge', new THREE.MeshStandardMaterial({ color: 0xf2c31a, roughness: 0.6 })],
-    ['button', new THREE.MeshStandardMaterial({ color: 0xd8dde2, roughness: 0.5, metalness: 0.4 })],
-  ]);
+  private lenses = new LensBank();
+  private peds = new PedBank();
+  private pxoBeacons: PxoBeacons[] = [];
+  private pools: Pool[] = [];
+  private net: RoadNetwork;
   pxoActive = false;
 
   constructor(net: RoadNetwork) {
     this.group.name = 'signals';
+    this.net = net;
     for (const node of net.nodes.values()) {
       if (node.def.control !== 'signal') continue;
       const cfg = node.def.signal ?? {};
@@ -100,163 +211,453 @@ export class SignalSystem {
       phases.push({ dur: 3.4, ns: 'amber', ew: 'red' });
       phases.push({ dur: 1.6, ns: 'red', ew: 'red' });
       const cycle = phases.reduce((a, p) => a + p.dur, 0);
-      const mk = (): AxisMats => ({
-        red: lensMat(0xff2d20),
-        amber: lensMat(0xffb024),
-        green: lensMat(0x2bd966),
-        arrow: lensMat(0x2bd966),
-        walk: lensMat(0xf4f8ff, 0x2a2c30),
-        hand: lensMat(0xff7a1a, 0x2a2c30),
-      });
+      const mk = (): AxisSlots => ({ red: [], amber: [], green: [], arrow: [], ped: [] });
       const ctrl: Controller = { node, phases, cycle, offset: cfg.offset ?? 0, ns: mk(), ew: mk() };
-      this.buildAssemblies(ctrl, net, cfg.advance);
+      this.buildIntersection(ctrl, planSignalNode(net, node), cfg.advance);
       this.controllers.set(node.def.id, ctrl);
     }
-    this.batch.build(this.staticMats, this.group);
-    this.lensBatch.build(this.lensMats, this.group, { shadows: false, receive: false });
+    this.finish();
   }
 
-  /** One mast-arm assembly per approach that actually carries traffic. */
-  private buildAssemblies(ctrl: Controller, net: RoadNetwork, advance?: 'NS' | 'EW'): void {
-    const { x, z } = ctrl.node.def;
-    const r = ctrl.node.radius;
-    const approaches = new Set<Compass>();
-    for (const lane of ctrl.node.inbound) approaches.add(compassOf(net.laneHeading(lane, lane.len - 2)));
+  private route = (key: string): GeoBatch => (key === 'lens' || key === 'ped' ? this.lensBatch : this.batch);
+
+  /** Merge the static batches (called again after a PXO is added). */
+  private finish(): void {
+    const mats = streetMaterials();
+    const meshes = this.batch.build(mats, this.group);
+    const lensMats = new Map<string, THREE.Material>([['lens', this.lenses.material], ['ped', this.peds.material]]);
+    meshes.push(...this.lensBatch.build(lensMats, this.group, { shadows: false, receive: false }));
+    const pm = buildPoolMesh(this.pools);
+    if (pm) this.group.add(pm);
+    void meshes;
+    this.pools = [];
+    this.lenses.flush();
+    this.peds.flush();
+  }
+
+  /* ---------------- intersection dressing ---------------- */
+
+  private buildIntersection(ctrl: Controller, plan: NodePlan, advance?: 'NS' | 'EW'): void {
     const id = ctrl.node.def.id;
-    for (const c of approaches) {
-      const heading = c === 'N' ? 0 : c === 'S' ? Math.PI : c === 'E' ? Math.PI / 2 : -Math.PI / 2;
-      const fx = Math.sin(heading);
-      const fz = Math.cos(heading);
-      const rx = -Math.cos(heading); // right of travel
-      const rz = Math.sin(heading);
-      const axis = c === 'N' || c === 'S' ? 'ns' : 'ew';
-      const other = axis === 'ns' ? 'ew' : 'ns';
-      const mats = ctrl[axis];
-      // pole at the far-right corner
-      const px = x + fx * (r + 1.3) + rx * (r + 1.3);
-      const pz = z + fz * (r + 1.3) + rz * (r + 1.3);
-      const faceY = heading + Math.PI; // heads face approaching traffic
-      const b = this.batch;
-      b.add('pole', new THREE.CylinderGeometry(0.28, 0.32, 0.5, 10), px, 0.25, pz);
-      b.add('pole', new THREE.CylinderGeometry(0.1, 0.16, 6.6, 10), px, 3.3, pz);
-      // mast arm: tapered, back over the approach lanes toward the road centre
-      const armLen = r + 1.0;
-      const armGeo = new THREE.CylinderGeometry(0.06, 0.1, armLen, 8);
-      armGeo.rotateZ(Math.PI / 2);
-      armGeo.translate(-armLen / 2, 0, 0);
-      const armYaw = Math.atan2(-rx, -rz) + Math.PI / 2; // arm points along -right
-      b.add('pole', armGeo, px, 6.2, pz, armYaw);
-      // brace
-      b.add('pole', new THREE.CylinderGeometry(0.025, 0.025, 2.6, 6), px - rx * 1.1, 5.4, pz - rz * 1.1, armYaw, 1, 1, 1, 0, 0.9);
-      // street light on the arm tip side
-      b.add('pole', new THREE.BoxGeometry(0.3, 0.14, 0.7), px - rx * 1.0, 6.85, pz - rz * 1.0, heading);
+    const { nc } = plan;
+    // one head type per node: 12-8-8 dominant, 12-12-12 on some arterials
+    const hType: HeadType = hash01(id, 3) < 0.7 ? '12-8-8' : '12-12-12';
+    const audible = nc.legs.size >= 4;
+    for (const cp of plan.poles) {
+      const p = new Parts();
+      buildPole(p, cp.spec, cp.variant);
+      const toNode = new THREE.Vector2(ctrl.node.def.x - cp.x, ctrl.node.def.z - cp.z).normalize();
+      // streetlight davit pointing diagonally into the intersection (most corners)
+      if (cp.variant < 0.85) this.cornerLight(p, cp, toNode, id);
+      if (cp.primary) this.primaryAssembly(p, cp, ctrl, plan, cp.primary, hType, advance);
+      if (cp.secondary) this.secondaryAssembly(p, cp, ctrl, plan, cp.secondary, hType, advance);
+      this.pedAssembly(p, cp, ctrl, audible);
+      p.commitTo(this.route, cp.x, cp.y, cp.z, 0);
+    }
+    this.cabinet(plan);
+    if (hash01(id, 19) < 0.3) this.redLightCamera(plan);
+  }
 
-      // primary head hanging from the arm over the left-ish lanes, secondary on the pole
-      const hasArrow = (advance === 'NS' && axis === 'ns') || (advance === 'EW' && axis === 'ew');
-      const primX = px - rx * (armLen - 1.2);
-      const primZ = pz - rz * (armLen - 1.2);
-      this.head(primX, 5.25, primZ, faceY, mats, hasArrow, true, `${id}-${axis}`);
-      this.head(px - fx * 0.15 + rx * -0.35, 3.6, pz - fz * 0.15 + rz * -0.35, faceY, mats, false, false, `${id}-${axis}`);
+  /** Axis whose lenses a travel direction uses. */
+  private axisOf(ctrl: Controller, t: Dir4): AxisSlots {
+    return t === 'N' || t === 'S' ? ctrl.ns : ctrl.ew;
+  }
 
-      // pedestrian heads + push button on the pole
-      const pedKey = `${id}-${axis}-ped`;
-      this.pedHead(px - fx * 0.25, 2.5, pz - fz * 0.25, faceY, mats, pedKey);
-      const pedKey2 = `${id}-${other}-ped`;
-      this.pedHead(px - rx * 0.25, 2.5, pz - rz * 0.25, Math.atan2(-rx, -rz), ctrl[other], pedKey2);
-      b.add('button', new THREE.BoxGeometry(0.12, 0.18, 0.08), px - fx * 0.18, 1.05, pz - fz * 0.18, faceY);
-      // street name blade holder on the arm
-      b.add('pole', new THREE.BoxGeometry(0.03, 0.03, 0.03), px, 6.2, pz);
+  private cornerLight(p: Parts, cp: CornerPole, dir: THREE.Vector2, id: string): void {
+    const kind: LampKind = hash01(id, 23 + cp.quad.sx * 5 + cp.quad.sz * 2) < 0.2 ? 'led' : 'hps';
+    const sub = new Parts();
+    const H = cp.spec.H;
+    const armKey = cp.spec.kind === 'galv' ? 'zinc' : cp.spec.kind === 'black' ? 'blackPaint' : 'alu';
+    const tip = davitArm(sub, armKey, H - 0.35, 2.3, 0.45, cp.spec.r1 * 0.9, 0.04);
+    const head = new Parts();
+    cobraHead(head, kind);
+    sub.addParts(head, tip.x, tip.y, tip.z, 0);
+    const ry = Math.atan2(dir.x, dir.y);
+    p.addParts(sub, 0, 0, 0, ry);
+    const d = 2.3 + 0.5;
+    // the corner walk is beyond both curbs (the pole stands CORNER_SETBACK behind each)
+    const { sx, sz } = cp.quad;
+    const curbs = [
+      { px: cp.x - sx * CORNER_SETBACK, pz: cp.z, nx: sx, nz: 0 },
+      { px: cp.x, pz: cp.z - sz * CORNER_SETBACK, nx: 0, nz: sz },
+    ];
+    this.pools.push({ x: cp.x + dir.x * d, z: cp.z + dir.y * d, dx: dir.x, dz: dir.y, ra: 9, rb: 8, yRoad: cp.y - 0.12, corner: { curbs, yWalk: cp.y }, color: POOL_COLOR[kind], strength: kind === 'led' ? 0.75 : 0.95 });
+  }
+
+  /** Cross-street name for traffic travelling `t`. */
+  private crossStreet(nc: NodeCorners, t: Dir4): string | null {
+    const perp: Dir4[] = t === 'N' || t === 'S' ? ['E', 'W'] : ['N', 'S'];
+    for (const d of perp) {
+      const leg = nc.legs.get(d);
+      if (leg && leg.name) return leg.name;
+    }
+    return null;
+  }
+
+  private primaryAssembly(p: Parts, cp: CornerPole, ctrl: Controller, plan: NodePlan, t: Dir4, hType: HeadType, advance?: 'NS' | 'EW'): void {
+    const [fx, fz] = DIR_VEC[t];
+    // local frame: +Z faces approaching traffic (-travel); +X = right of travel; the arm runs along -X
+    const ry = Math.atan2(-fx, -fz);
+    const sub = new Parts();
+    const axis = this.axisOf(ctrl, t);
+    const arrow = (advance === 'NS' && (t === 'N' || t === 'S')) || (advance === 'EW' && (t === 'E' || t === 'W'));
+    const approachEdge = plan.nc.legs.get(OPPOSITE[t])?.edge;
+    const minor = approachEdge?.def.kind === 'residential';
+    const type: HeadType = minor ? '8-8-8' : hType;
+
+    // head hung plumb from the arm tip, bottom of the backboard at CLEARANCE above the road
+    const head = new Parts();
+    const hr = vehicleHead(head, this.lenses, type, { arrow, backboard: true, slots: axis, arrowSize: type === '8-8-8' ? 200 : 300 });
+    const yBottom = CLEARANCE - WALK_Y + 0.02 - hr.bottom;
+    const reach = ARM_PRIMARY * Math.cos(Math.atan(ARM_RISE));
+    const yTip = yBottom + hr.height + 0.2;
+    const yBase = yTip - reach * ARM_RISE;
+    const r = radiusAt(cp.spec, yBase);
+    const xTip = -(r + reach);
+    sub.addParts(head, xTip, yBottom, 0, 0);
+    this.arm(sub, r, yBase, xTip, yTip, -1);
+    hanger(sub, yBottom + hr.height, yTip);
+
+    // arm-slot sign between pole and head: LEFT TURN SIGNAL / turn ban + tabs / NRTOR
+    const slotX = -(r + 0.12 + 0.33);
+    const ySlot = yBase + 0.33 * ARM_RISE - 0.06;
+    const hv = hash01(ctrl.node.def.id, 31 + t.charCodeAt(0));
+    if (arrow) this.hangSigns(sub, slotX, ySlot, [['leftTurnSignal', '']]);
+    else if (approachEdge?.def.streetcar && hv < 0.55) this.hangSigns(sub, slotX, ySlot, [['noLeftTurn', ''], ['timeTab', hv < 0.3 ? '7-9 AM  4-6 PM|MON-FRI' : '7-10 AM  3-7 PM|MON-FRI'], ['ttcExcepted', '']]);
+    else if (!minor && hv > 0.8) this.hangSigns(sub, slotX, ySlot, [['nrtor', '']]);
+
+    // oversized street-name sign above the arm, naming the cross street
+    const cross = this.crossStreet(plan.nc, t);
+    if (cross) {
+      const ewName = t === 'N' || t === 'S';
+      const spec = bladeSpecFor(cross, ewName ? 'EW' : 'NS', cp.x, cp.z);
+      const ySign = Math.min(cp.spec.H - 0.6, yTip + 0.08 + (spec.secondary ? 0.6 : 0.45) + 0.06);
+      const rs = radiusAt(cp.spec, ySign);
+      const os = new Parts();
+      oversizedSign(os, spec, rs, -1);
+      sub.addParts(os, 0, ySign, 0, 0);
+      strap(sub, rs, ySign - 0.05);
+      strap(sub, rs, ySign + 0.05);
+    }
+
+    // auxiliary low 200 mm head on the pole, no backboard, toward the road side
+    const aux = new Parts();
+    const ar = vehicleHead(aux, this.lenses, '8-8-8', { arrow: false, backboard: false, slots: axis });
+    const yAux = 2.95;
+    const rA = radiusAt(cp.spec, yAux);
+    sub.addParts(aux, -0.2, yAux, rA + 0.1 + 0.115, 0);
+    const br = new Parts();
+    sideBracket(br, 0.1, yAux + 0.1, yAux + ar.height - 0.1);
+    sub.addParts(br, -0.2, 0, rA + 0.1 + 0.115, 0);
+    strap(sub, rA, yAux + 0.1);
+    strap(sub, rA, yAux + ar.height - 0.1);
+    // cable from the aux head into the pole
+    addRod(sub, 'cable', new THREE.Vector3(-0.2, yAux + ar.height + 0.02, rA + 0.12), new THREE.Vector3(0, yAux + ar.height + 0.25, rA * 0.6), 0.01);
+
+    p.addParts(sub, 0, 0, 0, ry);
+  }
+
+  private secondaryAssembly(p: Parts, cp: CornerPole, ctrl: Controller, plan: NodePlan, t: Dir4, hType: HeadType, advance?: 'NS' | 'EW'): void {
+    const [fx, fz] = DIR_VEC[t];
+    // +Z faces approaching traffic; the far-left pole's arm reaches toward the road along +X (right of travel)
+    const ry = Math.atan2(-fx, -fz);
+    const sub = new Parts();
+    const axis = this.axisOf(ctrl, t);
+    const arrow = (advance === 'NS' && (t === 'N' || t === 'S')) || (advance === 'EW' && (t === 'E' || t === 'W'));
+    const approachEdge = plan.nc.legs.get(OPPOSITE[t])?.edge;
+    const type: HeadType = approachEdge?.def.kind === 'residential' ? '8-8-8' : hType;
+    const head = new Parts();
+    const hr = vehicleHead(head, this.lenses, type, { arrow, backboard: true, slots: axis, arrowSize: type === '8-8-8' ? 200 : 300 });
+    // mounted above the primary height where two arms share a pole
+    const yBottom = CLEARANCE - WALK_Y + 0.02 - hr.bottom + 0.55;
+    const reach = ARM_SECONDARY * Math.cos(Math.atan(ARM_RISE));
+    const yTip = yBottom + hr.height + 0.2;
+    const yBase = yTip - reach * ARM_RISE;
+    const r = radiusAt(cp.spec, yBase);
+    const xTip = r + reach;
+    sub.addParts(head, xTip, yBottom, 0, 0);
+    this.arm(sub, r, yBase, xTip, yTip, 1);
+    hanger(sub, yBottom + hr.height, yTip);
+    if (arrow) {
+      // LEFT TURN SIGNAL on the pole just below the arm, beside the arrow head
+      const k: SignKind = 'leftTurnSignal';
+      const [w, h] = signPlateSize(k);
+      const ys = yBase - 0.12 - h / 2;
+      const rs = radiusAt(cp.spec, ys);
+      const pl = plate(w, h, signAtlasRect(k), null, { r: 0.02 });
+      sub.add('signFace', pl.face, 0, ys, rs + 0.025);
+      sub.add('signBack', pl.rim, 0, ys, rs + 0.025);
+      strap(sub, rs, ys + h * 0.3);
+      strap(sub, rs, ys - h * 0.3);
+    }
+    p.addParts(sub, 0, 0, 0, ry);
+  }
+
+  /** Short aluminium mast arm: pole plate + straps at the pole, tapered tube rising 25° to the tip. */
+  private arm(sub: Parts, r: number, yBase: number, xTip: number, yTip: number, side: 1 | -1): void {
+    const x0 = side * (r + 0.02);
+    addRod(sub, 'alu', new THREE.Vector3(x0, yBase, 0), new THREE.Vector3(xTip - side * 0.02, yTip, 0), 0.051, 0.044, 10);
+    // tip end cap / tenon
+    sub.add('alu', new THREE.CylinderGeometry(0.03, 0.03, 0.12, 8), xTip, yTip + 0.02, 0);
+    // pole plate (clamp) + two stainless bands
+    sub.add('alu', rbox(0.06, 0.42, 0.16, 0.012), side * (r + 0.015), yBase + 0.04, 0);
+    strap(sub, r, yBase - 0.12);
+    strap(sub, r, yBase + 0.2);
+    // signal cable leaving the arm tip into the head runs inside; a short drip loop at the base
+    addRod(sub, 'cable', new THREE.Vector3(side * (r + 0.03), yBase - 0.05, 0.04), new THREE.Vector3(side * (r + 0.01), yBase - 0.5, 0.06), 0.011);
+  }
+
+  /** Stack of regulatory plates hanging under an arm at local (x, yTop), facing +Z. */
+  private hangSigns(sub: Parts, x: number, yTop: number, list: Array<[SignKind, string]>): void {
+    let y = yTop;
+    for (const [k, text] of list) {
+      const [w, h] = signPlateSize(k);
+      const pl = plate(w, h, signAtlasRect(k, text), null, { r: 0.02 });
+      sub.add('signFace', pl.face, x, y - h / 2, 0.06);
+      sub.add('signBack', pl.rim, x, y - h / 2, 0.06);
+      y -= h + 0.025;
+    }
+    // two clamp hangers from the arm to the top plate
+    for (const dx of [-0.2, 0.2]) sub.add('alu', new THREE.BoxGeometry(0.03, 0.14, 0.03), x + dx, yTop + 0.06, 0.04);
+    // backing channel down the stack
+    sub.add('alu', new THREE.BoxGeometry(0.05, yTop - y, 0.02), x, (yTop + y) / 2, 0.045);
+  }
+
+  private pedAssembly(p: Parts, cp: CornerPole, ctrl: Controller, audible: boolean): void {
+    const { sx, sz } = cp.quad;
+    const yPed = 2.45;
+    const jobs: Array<{ face: [number, number]; axis: AxisSlots; aps: [number, number]; arrow: 1 | -1 }> = [];
+    // across the N/S street: walk along x (with EW green); head faces the opposite corner (-sx)
+    if (cp.crossNS) jobs.push({ face: [-sx, 0], axis: ctrl.ew, aps: [0, sz], arrow: (-sx * sz) as 1 | -1 });
+    // across the E/W street: walk along z (with NS green)
+    if (cp.crossEW) jobs.push({ face: [0, -sz], axis: ctrl.ns, aps: [sx, 0], arrow: (sx * sz) as 1 | -1 });
+    for (const j of jobs) {
+      const ry = Math.atan2(j.face[0], j.face[1]);
+      const r = radiusAt(cp.spec, yPed + 0.2);
+      const sub = new Parts();
+      const head = new Parts();
+      const slot = pedHead(head, this.peds);
+      j.axis.ped.push(slot);
+      const zc = r + 0.12 + PED_HEAD.d / 2;
+      sub.addParts(head, 0, yPed, zc, 0);
+      const br = new Parts();
+      sideBracket(br, 0.12, yPed + 0.08, yPed + PED_HEAD.w - 0.08);
+      sub.addParts(br, 0, 0, zc - PED_HEAD.d / 2 + 0.115, 0);
+      strap(sub, r, yPed + 0.08);
+      strap(sub, r, yPed + PED_HEAD.w - 0.08);
+      p.addParts(sub, 0, 0, 0, ry);
+      // APS pushbutton at 1.05 m facing the waiting pedestrian (outward along the leg)
+      const ra = Math.atan2(j.aps[0], j.aps[1]);
+      const rb = radiusAt(cp.spec, 1.05);
+      const aps = new Parts();
+      apsButton(aps, j.arrow, audible);
+      const as = new Parts();
+      as.addParts(aps, 0, 1.05, rb, 0);
+      strap(as, rb, 1.0);
+      strap(as, rb, 1.32);
+      p.addParts(as, 0, 0, 0, ra);
     }
   }
 
-  private head(x: number, y: number, z: number, faceY: number, mats: AxisMats, arrow: boolean, backboard: boolean, key: string): void {
-    const b = this.batch;
-    const sections = arrow ? 4 : 3;
-    const H = sections * SECTION;
-    b.add('housing', new THREE.BoxGeometry(HEAD_W, H, 0.28), x, y, z, faceY);
-    if (backboard) {
-      b.add('board', new THREE.BoxGeometry(HEAD_W + 0.42, H + 0.42, 0.03), x, y, z - 0.0, faceY);
-      // yellow reflective border
-      const bw = HEAD_W + 0.42;
-      const bh = H + 0.42;
-      for (const [dx, dy, w, h] of [[0, bh / 2 - 0.03, bw, 0.06], [0, -bh / 2 + 0.03, bw, 0.06], [-bw / 2 + 0.03, 0, 0.06, bh], [bw / 2 - 0.03, 0, 0.06, bh]]) {
-        b.add('boardEdge', new THREE.BoxGeometry(w, h, 0.032), x + Math.cos(faceY) * dx, y + dy, z - Math.sin(faceY) * dx, faceY);
-      }
-    }
-    // hanger to the arm
-    b.add('pole', new THREE.CylinderGeometry(0.03, 0.03, 0.6, 6), x, y + H / 2 + 0.3, z);
-    const lensZ = 0.145;
-    const order: Array<[keyof AxisMats, number]> = arrow
-      ? [['red', 1.5], ['amber', 0.5], ['green', -0.5], ['arrow', -1.5]]
-      : [['red', 1], ['amber', 0], ['green', -1]];
-    for (const [name, slot] of order) {
-      const ly = y + slot * SECTION;
-      // visor hood over each lens (half cylinder)
-      const visor = new THREE.CylinderGeometry(0.17, 0.17, 0.22, 10, 1, true, 0, Math.PI);
-      visor.rotateX(Math.PI / 2);
-      visor.rotateY(Math.PI);
-      b.add('housing', visor, x + Math.sin(faceY) * (lensZ + 0.02), ly + 0.02, z + Math.cos(faceY) * (lensZ + 0.02), faceY);
-      const matKey = `${key}-${name}`;
-      if (!this.lensMats.has(matKey)) this.lensMats.set(matKey, mats[name]);
-      const lens = name === 'arrow' ? arrowGeo() : new THREE.CircleGeometry(0.135, 18);
-      this.lensBatch.add(matKey, lens, x + Math.sin(faceY) * lensZ, ly, z + Math.cos(faceY) * lensZ, faceY);
-    }
+  /** Pad-mounted controller cabinet on one corner, just past a crosswalk in the furnishing zone. */
+  private cabinet(plan: NodePlan): void {
+    const id = plan.node.def.id;
+    const legs = [...plan.nc.legs.values()];
+    if (!legs.length) return;
+    const leg = legs[Math.floor(hash01(id, 41) * legs.length)];
+    const side = hash01(id, 43) < 0.5 ? 1 : -1;
+    // lateral unit: left of outward (oz, -ox) for side +1
+    const lx = leg.oz * side;
+    const lz = -leg.ox * side;
+    const half = side > 0 ? leg.halfLeft : leg.halfRight;
+    const along = plan.node.radius + 1.6 + 1.3 + 1.6;
+    const lat = half + 0.16 + 0.42;
+    const x = plan.node.def.x + leg.ox * along + lx * lat;
+    const z = plan.node.def.z + leg.oz * along + lz * lat;
+    const y = plan.poles[0]?.y ?? WALK_Y;
+    // cabinet front faces the sidewalk (away from the road)
+    const ry = Math.atan2(lx, lz);
+    const p = new Parts();
+    const W = 0.92;
+    const H = 1.32;
+    const D = 0.62;
+    p.add('concBase', new THREE.BoxGeometry(W + 0.2, 0.12, D + 0.2), 0, 0.03, 0);
+    p.add('cabinet', rbox(W, H, D, 0.015), 0, 0.09 + H / 2, 0);
+    // drip-edge roof
+    p.add('cabinet', new THREE.BoxGeometry(W + 0.05, 0.03, D + 0.05), 0, 0.09 + H + 0.012, 0);
+    const art = hash01(id, 47) < 0.45;
+    const k = Math.floor(hash01(id, 53) * 5);
+    const front = art ? artWrapRect(k) : cabinetPlainRect(k);
+    const sideR = art ? artWrapRect(k + 2) : cabinetPlainRect(k + 1);
+    const yc = 0.09 + H / 2;
+    // wraps sit 6 mm proud of the cabinet skin
+    p.add('decal', decalQuad(W - 0.02, H - 0.04, front), 0, yc, -(D / 2 + 0.006), Math.PI);
+    p.add('decal', decalQuad(W - 0.02, H - 0.04, art ? artWrapRect(k + 1) : front), 0, yc, D / 2 + 0.006, 0);
+    p.add('decal', decalQuad(D - 0.04, H - 0.04, sideR), W / 2 + 0.006, yc, 0, Math.PI / 2);
+    p.add('decal', decalQuad(D - 0.04, H - 0.04, sideR), -(W / 2 + 0.006), yc, 0, -Math.PI / 2);
+    // door (sidewalk side) handle + lock
+    p.add('steelDark', new THREE.BoxGeometry(0.03, 0.14, 0.03), W * 0.36, yc, D / 2 + 0.02);
+    p.commitTo(this.route, x, y, z, ry);
   }
 
-  private pedHead(x: number, y: number, z: number, faceY: number, mats: AxisMats, key: string): void {
-    const b = this.batch;
-    b.add('housing', new THREE.BoxGeometry(0.34, 0.4, 0.22), x, y, z, faceY);
-    b.add('housing', new THREE.BoxGeometry(0.36, 0.05, 0.3), x, y + 0.22, z + 0.0, faceY);
-    const lensZ = 0.115;
-    for (const [name, dx] of [['walk', 0.08], ['hand', -0.08]] as Array<[keyof AxisMats, number]>) {
-      const matKey = `${key}-${name}`;
-      if (!this.lensMats.has(matKey)) this.lensMats.set(matKey, mats[name]);
-      const geo = name === 'walk' ? walkGeo() : handGeo();
-      this.lensBatch.add(matKey, geo, x + Math.sin(faceY) * lensZ + Math.cos(faceY) * dx, y, z + Math.cos(faceY) * lensZ - Math.sin(faceY) * dx, faceY);
-    }
+  /** Grey camera pole on the near-side right corner of one approach. */
+  private redLightCamera(plan: NodePlan): void {
+    const id = plan.node.def.id;
+    const appr = [...plan.approaches];
+    if (!appr.length) return;
+    const t = appr[Math.floor(hash01(id, 61) * appr.length)];
+    const [fx, fz] = DIR_VEC[t];
+    // near side = upstream of the node; right of travel = (-fz, fx)
+    const leg = plan.nc.legs.get(OPPOSITE[t]);
+    if (!leg) return;
+    const half = legHalfToward(leg, -fz, fx);
+    const back = plan.node.radius + 9;
+    const lat = half + 0.75;
+    const x = plan.node.def.x - fx * back - fz * lat;
+    const z = plan.node.def.z - fz * back + fx * lat;
+    const y = plan.poles[0]?.y ?? WALK_Y;
+    const p = new Parts();
+    const s = poleSpec('galv', 5.6);
+    buildPole(p, s, 0.7);
+    // camera housing aimed at the intersection (+Z = travel direction)
+    p.add('steelDark', rbox(0.34, 0.3, 0.62, 0.03), 0, 5.75, 0.12);
+    p.add('sigBlack', new THREE.CylinderGeometry(0.07, 0.07, 0.06, 12), 0, 5.75, 0.45, 0, Math.PI / 2);
+    p.add('steelDark', rbox(0.3, 0.3, 0.12, 0.02), 0, 5.4, 0.12);
+    // flash unit
+    p.add('steelDark', rbox(0.26, 0.2, 0.2, 0.02), 0, 5.05, 0.16);
+    // RED LIGHT CAMERA warning sign facing approaching drivers
+    const [w, h] = signPlateSize('redLightCamera');
+    const pl = plate(w, h, signAtlasRect('redLightCamera'), null, { r: 0.02 });
+    p.add('signFace', pl.face, 0, 2.6, -0.16, Math.PI);
+    p.add('signBack', pl.rim, 0, 2.6, -0.16, Math.PI);
+    p.commitTo(this.route, x, y, z, Math.atan2(fx, fz));
   }
 
-  /** Build the PXO overhead beacon set at a world position (called by world). */
-  buildPxo(x: number, z: number, heading: number): void {
-    const poleMat = this.staticMats.get('pole')!;
-    for (const side of [-1, 1]) {
-      const px = x + Math.cos(heading) * side * 8;
-      const pz = z - Math.sin(heading) * side * 8;
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 5.2, 8), poleMat);
-      pole.position.set(px, 2.6, pz);
-      pole.castShadow = true;
-      this.group.add(pole);
-      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 2.2, 8), poleMat);
-      arm.rotation.z = Math.PI / 2;
-      arm.rotation.y = heading + Math.PI / 2;
-      arm.position.set(px - Math.cos(heading) * side * 1.1, 5.1, pz + Math.sin(heading) * side * 1.1);
-      this.group.add(arm);
-      const beacon = lensMat(0xffb024);
-      for (const dy of [0, 0.5]) {
-        const hood = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.3), this.staticMats.get('housing')!);
-        hood.position.set(px - Math.cos(heading) * side * 2.1, 5.1 - dy, pz + Math.sin(heading) * side * 2.1);
-        this.group.add(hood);
-        for (const f of [heading + Math.PI / 2, heading - Math.PI / 2]) {
-          const lamp = new THREE.Mesh(new THREE.CircleGeometry(0.12, 14), beacon);
-          lamp.position.set(hood.position.x + Math.sin(f) * 0.16, hood.position.y, hood.position.z + Math.cos(f) * 0.16);
-          lamp.rotation.y = f;
-          this.group.add(lamp);
+  /* ---------------- PXO ---------------- */
+
+  /** Nearest edge to a point (for the PXO's road width). */
+  private edgeNear(x: number, z: number): EdgeRT | null {
+    let best: EdgeRT | null = null;
+    let bd = Infinity;
+    for (const e of this.net.edges.values()) {
+      const c = e.center;
+      for (let i = 1; i < c.length; i++) {
+        const ax = c[i - 1].x;
+        const az = c[i - 1].z;
+        const bx = c[i].x - ax;
+        const bz = c[i].z - az;
+        const L2 = bx * bx + bz * bz || 1;
+        const t = Math.max(0, Math.min(1, ((x - ax) * bx + (z - az) * bz) / L2));
+        const d = Math.hypot(ax + bx * t - x, az + bz * t - z);
+        if (d < bd) {
+          bd = d;
+          best = e;
         }
       }
-      this.pxoBeacons.push(beacon);
-      const sign = new THREE.Mesh(
-        new THREE.PlaneGeometry(0.74, 0.74),
-        new THREE.MeshStandardMaterial({ map: signTexture('pxo'), roughness: 0.55, side: THREE.DoubleSide }),
-      );
-      sign.position.set(px, 3.8, pz);
-      sign.rotation.y = heading + Math.PI / 2;
-      this.group.add(sign);
-      const back = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.76, 0.03), this.staticMats.get('housing')!);
-      back.position.copy(sign.position);
-      back.rotation.y = sign.rotation.y;
-      this.group.add(back);
     }
+    return best;
   }
+
+  /** Build the Level 1 PXO at a world position (called by world). */
+  buildPxo(x: number, z: number, heading: number): void {
+    const e = this.edgeNear(x, z);
+    const halfL = e?.halfL ?? 7;
+    const halfR = e?.halfR ?? 7;
+    const fx = Math.sin(heading);
+    const fz = Math.cos(heading);
+    // left of travel = (fz, -fx)
+    const y = (e ? e.elev(0) : 0) + WALK_Y;
+    for (const side of [1, -1] as const) {
+      const half = side > 0 ? halfL : halfR;
+      const lat = side * (half + 0.75);
+      const px = x + fz * lat;
+      const pz = z - fx * lat;
+      // local frame: +X across the road toward the centre, ±Z along the road
+      const ry = side > 0 ? heading + Math.PI : heading;
+      const p = new Parts();
+      const s = poleSpec('galv', 7.4);
+      buildPole(p, s, side > 0 ? 0.2 : 0.6);
+      // mast arm over this side's lanes to the lane-pair centre
+      const reach = half * 0.55 + 0.75;
+      const yArm = 6.55;
+      const r = radiusAt(s, yArm);
+      addRod(p, 'zinc', new THREE.Vector3(r, yArm, 0), new THREE.Vector3(reach + 0.4, yArm + 0.18, 0), 0.07, 0.05, 10);
+      addRod(p, 'zinc', new THREE.Vector3(r, yArm - 0.9, 0), new THREE.Vector3(1.4, yArm + 0.04, 0), 0.025, 0.025, 6);
+      p.add('zinc', rbox(0.08, 0.5, 0.2, 0.01), r + 0.02, yArm, 0);
+      strap(p, r, yArm - 0.15);
+      strap(p, r, yArm + 0.15);
+      // X box + beacons centred at `reach`, bottom at ~5.1 m above the road
+      const yBox = 5.1 - WALK_Y + 0.02 + 0.4;
+      this.pxoAssembly(p, reach, yBox, yArm + 0.14);
+      // side signs back-to-back (facing both directions) + tabs, bottoms ~2.2 m
+      for (const face of [0, Math.PI]) {
+        const sp = new Parts();
+        const [w, h] = signPlateSize('pxoSide');
+        const [tw, th] = signPlateSize('pxoTab');
+        const rs = radiusAt(s, 2.6);
+        const main = plate(w, h, signAtlasRect('pxoSide'), null, { r: 0.02 });
+        sp.add('signFace', main.face, 0, 2.2 + th + 0.03 + h / 2, rs + 0.03);
+        sp.add('signBack', main.rim, 0, 2.2 + th + 0.03 + h / 2, rs + 0.03);
+        const tab = plate(tw, th, signAtlasRect('pxoTab'), null, { r: 0.015 });
+        sp.add('signFace', tab.face, 0, 2.2 + th / 2, rs + 0.03);
+        sp.add('signBack', tab.rim, 0, 2.2 + th / 2, rs + 0.03);
+        strap(sp, rs, 2.5);
+        strap(sp, rs, 3.0);
+        p.addParts(sp, 0, 0, 0, face);
+      }
+      // pushbutton on the pole face along the road, arrow pointing across (+X)
+      const aps = new Parts();
+      apsButton(aps, 1, false);
+      p.addParts(aps, 0, 1.05, radiusAt(s, 1.05), 0);
+      p.commitTo(this.route, px, y, pz, ry);
+    }
+    this.finish();
+  }
+
+  /** Double-faced internally lit X box with two back-to-back beacons each end, centred at local x. */
+  private pxoAssembly(p: Parts, xc: number, yc: number, yArm: number): void {
+    const W = 1.0;
+    const H = 0.8;
+    const D = 0.24;
+    // the box in local frame: faces ±Z (along travel)
+    p.add('pxoBox', rbox(W, H, D, 0.02), xc, yc, 0);
+    p.add('sigYellow', new THREE.BoxGeometry(W + 0.04, 0.05, D + 0.04), xc, yc + H / 2 + 0.02, 0);
+    p.add('sigYellow', new THREE.BoxGeometry(W + 0.04, 0.05, D + 0.04), xc, yc - H / 2 - 0.02, 0);
+    // bold black X on both faces (bars 8 mm proud)
+    const ang = Math.atan2(H - 0.16, W - 0.16);
+    const len = Math.hypot(W - 0.16, H - 0.16);
+    for (const zf of [D / 2 + 0.008, -(D / 2 + 0.008)]) {
+      for (const a of [ang, -ang]) p.add('pxoX', new THREE.BoxGeometry(len, 0.13, 0.008), xc, yc, zf, 0, 0, a);
+    }
+    // hangers to the arm
+    for (const dx of [-0.32, 0.32]) {
+      p.add('zinc', new THREE.CylinderGeometry(0.02, 0.02, yArm - (yc + H / 2), 6), xc + dx, (yArm + yc + H / 2) / 2, 0);
+    }
+    const beacons: PxoBeacons = { a: [], b: [] };
+    for (const end of [-1, 1] as const) {
+      const bx = xc + end * (W / 2 + 0.24);
+      p.add('sigYellow', rbox(0.36, 0.36, 0.3, 0.02), bx, yc, 0);
+      p.add('sigYellow', new THREE.BoxGeometry(0.1, 0.04, 0.04), bx - end * 0.2, yc + 0.1, 0);
+      for (const zs of [1, -1]) {
+        const slot = this.lenses.alloc('beacon');
+        (end < 0 ? beacons.a : beacons.b).push(slot);
+        const lens = new THREE.CircleGeometry(0.135, 20);
+        const pos = lens.getAttribute('position') as THREE.BufferAttribute;
+        const uv = lens.getAttribute('uv') as THREE.BufferAttribute;
+        for (let i = 0; i < pos.count; i++) uv.setXY(i, pos.getX(i) / 0.27 + 0.5, pos.getY(i) / 0.27 + 0.5);
+        encodeSlot(lens, slot);
+        p.add('lens', lens, bx, yc, zs * 0.158, zs > 0 ? 0 : Math.PI);
+        p.add('visor', new THREE.RingGeometry(0.135, 0.16, 20), bx, yc, zs * 0.157, zs > 0 ? 0 : Math.PI);
+        // cap visor: yellow outside, black inside
+        const vp = new Parts();
+        visor(vp, 0.165, 0.2, 0, 0.152, false);
+        p.addParts(vp, bx, yc, 0, zs > 0 ? 0 : Math.PI);
+      }
+    }
+    this.pxoBeacons.push(beacons);
+  }
+
+  /* ---------------- controller logic (unchanged) ---------------- */
 
   private phaseAt(ctrl: Controller, simTime: number): { phase: Phase; remain: number } {
     let t = (simTime + ctrl.offset) % ctrl.cycle;
@@ -298,84 +699,35 @@ export class SignalSystem {
   update(simTime: number): void {
     const flash = simTime % 0.66 < 0.36;
     const pedFlash = simTime % 1.0 < 0.5;
+    const L = this.lenses;
     for (const ctrl of this.controllers.values()) {
       const { phase, remain } = this.phaseAt(ctrl, simTime);
       for (const axis of ['ns', 'ew'] as const) {
         const state = phase[axis];
-        const m = ctrl[axis];
-        m.red.emissiveIntensity = state === 'red' || state === 'arrow' ? 3.4 : 0;
-        m.amber.emissiveIntensity = state === 'amber' ? 3.6 : 0;
-        m.green.emissiveIntensity = state === 'green' ? 3.2 : 0;
-        m.arrow.emissiveIntensity = state === 'arrow' && flash ? 3.6 : 0;
-        // pedestrians parallel to this axis: walk while green with time left, flashing hand near the end
+        const s = ctrl[axis];
+        const red = state === 'red' || state === 'arrow' ? 1 : 0;
+        const amber = state === 'amber' ? 1 : 0;
+        const green = state === 'green' ? 1 : 0;
+        const arrow = state === 'arrow' && flash ? 1 : 0;
+        for (const i of s.red) L.set(i, red);
+        for (const i of s.amber) L.set(i, amber);
+        for (const i of s.green) L.set(i, green);
+        for (const i of s.arrow) L.set(i, arrow);
+        // pedestrians parallel to this axis: walking person while green with time left,
+        // then the flashing orange hand with the countdown, steady hand otherwise
         const walk = state === 'green' && remain > 6;
         const clearing = state === 'green' && remain <= 6;
-        m.walk.emissiveIntensity = walk ? 2.6 : 0;
-        m.hand.emissiveIntensity = clearing ? (pedFlash ? 3 : 0) : walk ? 0 : 3;
+        const cell = walk ? PED_WALK : clearing ? pedCountCell(remain, pedFlash) : PED_HAND;
+        for (const i of s.ped) this.peds.set(i, cell);
       }
     }
-    const pxFlash = simTime % 0.8 < 0.4;
-    for (const b of this.pxoBeacons) b.emissiveIntensity = this.pxoActive && pxFlash ? 3.5 : 0;
+    // PXO beacons wig-wag left/right at ~1 Hz while active; the X box stays lit
+    const wig = simTime % 1.0 < 0.5;
+    for (const b of this.pxoBeacons) {
+      for (const i of b.a) L.set(i, this.pxoActive && wig ? 1 : 0);
+      for (const i of b.b) L.set(i, this.pxoActive && !wig ? 1 : 0);
+    }
+    L.flush();
+    this.peds.flush();
   }
-}
-
-let arrowCache: THREE.BufferGeometry | null = null;
-function arrowGeo(): THREE.BufferGeometry {
-  if (arrowCache) return arrowCache;
-  const s = new THREE.Shape();
-  s.moveTo(-0.13, 0);
-  s.lineTo(-0.03, 0.1);
-  s.lineTo(-0.03, 0.035);
-  s.lineTo(0.12, 0.035);
-  s.lineTo(0.12, -0.035);
-  s.lineTo(-0.03, -0.035);
-  s.lineTo(-0.03, -0.1);
-  s.closePath();
-  arrowCache = new THREE.ShapeGeometry(s);
-  return arrowCache;
-}
-
-let walkCache: THREE.BufferGeometry | null = null;
-function walkGeo(): THREE.BufferGeometry {
-  if (walkCache) return walkCache;
-  const s = new THREE.Shape();
-  // simple walking figure silhouette
-  s.moveTo(-0.02, 0.12);
-  s.lineTo(0.02, 0.12);
-  s.lineTo(0.03, 0.05);
-  s.lineTo(0.07, 0.0);
-  s.lineTo(0.05, -0.02);
-  s.lineTo(0.02, 0.02);
-  s.lineTo(0.03, -0.12);
-  s.lineTo(0.0, -0.12);
-  s.lineTo(-0.01, -0.04);
-  s.lineTo(-0.05, -0.12);
-  s.lineTo(-0.08, -0.11);
-  s.lineTo(-0.03, 0.0);
-  s.lineTo(-0.03, 0.05);
-  s.closePath();
-  walkCache = new THREE.ShapeGeometry(s);
-  return walkCache;
-}
-
-let handCache: THREE.BufferGeometry | null = null;
-function handGeo(): THREE.BufferGeometry {
-  if (handCache) return handCache;
-  const s = new THREE.Shape();
-  s.moveTo(-0.07, -0.1);
-  s.lineTo(0.07, -0.1);
-  s.lineTo(0.07, 0.02);
-  s.lineTo(0.05, 0.11);
-  s.lineTo(0.03, 0.11);
-  s.lineTo(0.03, 0.03);
-  s.lineTo(0.01, 0.12);
-  s.lineTo(-0.01, 0.12);
-  s.lineTo(-0.01, 0.03);
-  s.lineTo(-0.03, 0.1);
-  s.lineTo(-0.05, 0.1);
-  s.lineTo(-0.05, 0.0);
-  s.lineTo(-0.07, -0.02);
-  s.closePath();
-  handCache = new THREE.ShapeGeometry(s);
-  return handCache;
 }
