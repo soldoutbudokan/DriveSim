@@ -112,3 +112,13 @@ registerPreview('vehicles-grid', (ctx) => {
     place(ctx, k, def, (col - 1) * 3.4, (1 - row) * 7.5, 0);
   });
 });
+
+/** Heavy / service vehicles side by side (ambulance, cube van, pumper, school bus). */
+registerPreview('vehicles-heavy', (ctx) => {
+  studioGround(ctx.group);
+  const kinds: CarKind[] = ['ambulance', 'truck', 'firetruck', 'schoolbus'];
+  kinds.forEach((k, i) => {
+    const def = LINEUP.find(([kk]) => kk === k)?.[1] ?? 0xeceeef;
+    place(ctx, k, def, (i - 1.5) * 4.2, (i % 2) * 2.5, 0);
+  });
+});
