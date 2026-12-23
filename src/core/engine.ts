@@ -5,15 +5,15 @@
  */
 
 import * as THREE from 'three';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { Emitter } from './events';
 import type { GameEvents, CameraMode } from './types';
 import { clamp, clamp01, damp, headingForward, type V2 } from './math';
 import { AutoQuality, TIERS, renderPixelRatio, type Tier } from './quality';
-import { SkySystem } from '../weather/sky';
+import { cityUniforms } from '../world/city/cityMaterial';
+import { fogUniforms } from '../render/atmoFog';
+import { SunShadows } from '../render/sunShadows';
+import { PostStack, type ToneMap } from '../render/postStack';
+import { SkySystem, SUN_E } from '../weather/sky';
 import { SkyDome } from '../weather/skyDome';
 import { WeatherSystem } from '../weather/weather';
 import { Input } from '../controls/input';
@@ -84,6 +84,9 @@ export class Engine {
   mapMarkers: MinimapMarker[] = [];
 
   readonly sun: THREE.DirectionalLight;
+  /** Far shadow cascade: same sun, its own shadow map (see SunShadows). */
+  readonly sunFar: THREE.DirectionalLight;
+  readonly shadows: SunShadows;
   readonly hemi: THREE.HemisphereLight;
   readonly moon: THREE.DirectionalLight;
   readonly sky = new SkySystem();
@@ -101,9 +104,11 @@ export class Engine {
   steerAssist = true;
   private assistSteer = 0;
   private prevNight = 0;
-  private composer: EffectComposer | null = null;
-  private bloomPass: UnrealBloomPass | null = null;
-  private renderPass!: RenderPass;
+  /** HDR post stack (AO, bloom, grade); null on the lowest tier, which renders straight to the screen. */
+  post: PostStack | null = null;
+  /** Scene exposure (both the post grade and the direct path). */
+  exposure = 1.0;
+  toneMap: ToneMap = 'aces';
 
   simTime = 0;
   paused = false;
@@ -146,10 +151,10 @@ export class Engine {
     this.renderer.setPixelRatio(renderPixelRatio(initialTier, window.innerWidth, window.innerHeight, devicePixelRatio));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.toneMappingExposure = 1.0;
     appEl.appendChild(this.renderer.domElement);
 
     this.camera = new CameraRig(window.innerWidth / window.innerHeight);
@@ -158,30 +163,26 @@ export class Engine {
 
     // lighting (the sky/weather system drives these per-frame)
     this.hemi = new THREE.HemisphereLight(0xbfd6ff, 0x46557093, 0.75);
+    // the two sun lights must be the only shadow-casting directional lights
+    // and come first in the scene (the cascade blend keys on light index)
     this.sun = new THREE.DirectionalLight(0xffeedd, 2.6);
-    this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
-    this.sun.shadow.camera.near = 10;
-    this.sun.shadow.camera.far = 420;
-    const sc = 95;
-    this.sun.shadow.camera.left = -sc;
-    this.sun.shadow.camera.right = sc;
-    this.sun.shadow.camera.top = sc;
-    this.sun.shadow.camera.bottom = -sc;
-    this.sun.shadow.bias = -0.0004;
-    this.sun.shadow.normalBias = 0.035;
+    this.sunFar = new THREE.DirectionalLight(0xffeedd, 2.6);
+    this.shadows = new SunShadows(this.sun, this.sunFar);
     this.moon = new THREE.DirectionalLight(0x8899ff, 0);
-    this.scene.add(this.hemi, this.sun, this.sun.target, this.moon, this.moon.target);
-    this.scene.fog = new THREE.Fog(0xbfd2e8, 250, 1500);
+    this.moon.castShadow = false;
+    this.scene.add(this.sun, this.sun.target, this.sunFar, this.sunFar.target, this.hemi, this.moon, this.moon.target);
+    // THREE.Fog read as (haze scale height, visibility) by the atmospheric fog chunk
+    this.scene.fog = new THREE.Fog(0xbfd2e8, 900, 22000);
     this.scene.background = null;
     this.scene.add(this.skyDome.mesh);
 
     // image-based lighting comes from the sky dome itself: car paint, glass
     // and wet asphalt reflect the actual sky for the current hour/weather
     this.sky.update(0, this.scene, this.sun, this.moon, this.hemi, 0, 0);
-    this.skyDome.update(0, 0, 0, 0, this.sky, this.sky.sunPos, this.sky.moonPos, this.sky.palette.fog);
+    this.skyDome.update(0, 0, 0, 0, this.sky, this.sky.sunPos, this.sky.moonPos, this.sky.palette.fog, this.renderer);
     this.scene.environment = this.skyDome.refreshEnvironment(this.renderer, this.sky, true);
     this.scene.environmentIntensity = 1.0;
+    this.syncAtmosphere();
 
     this.weather = new WeatherSystem(this.scene);
     this.setQuality(initialTier);
@@ -198,6 +199,30 @@ export class Engine {
     this.input.onFirstGesture(() => this.audio.init());
   }
 
+  /** Push the sky's sun and haze colours to the far cascade and the shared fog uniforms. */
+  syncAtmosphere(): void {
+    this.sunFar.color.copy(this.sun.color);
+    this.sunFar.intensity = this.shadows.cascades ? this.sun.intensity : 0;
+    this.sunFar.castShadow = this.shadows.cascades && this.sun.castShadow;
+    const d = this.sky.sunDir;
+    const f = fogUniforms;
+    f.uFogSunDir.value[0] = d.x;
+    f.uFogSunDir.value[1] = d.y;
+    f.uFogSunDir.value[2] = d.z;
+    this.sky.fogSun.toArray(f.uFogColSun.value);
+    this.sky.fogSide.toArray(f.uFogColSide.value);
+    this.sky.fogAway.toArray(f.uFogColAway.value);
+    f.uFogParams.value[0] = 0.35 * (1 - this.sky.overcast);
+    f.uFogParams.value[1] = 8;
+    // building interiors and sunlit blinds follow the daylight
+    const cu = cityUniforms;
+    cu.uCitySun.value.copy(d);
+    const sunI = this.sun.intensity / SUN_E;
+    cu.uCitySunI.value = sunI;
+    const day = Math.max(0, 1 - this.sky.nightFactor);
+    cu.uInteriorDay.value = 0.075 * (0.25 + 0.75 * day) * (0.35 + 0.65 * Math.min(1, sunI + 0.3));
+  }
+
   setQuality(tier: Tier): void {
     this.tier = tier;
     const cfg = TIERS[tier];
@@ -205,13 +230,7 @@ export class Engine {
     const shadowsOn = cfg.shadowMap > 0;
     const shadowsToggled = this.renderer.shadowMap.enabled !== shadowsOn;
     this.renderer.shadowMap.enabled = shadowsOn;
-    if (this.sun.shadow.mapSize.x !== cfg.shadowMap || !shadowsOn) {
-      this.sun.shadow.map?.dispose();
-      this.sun.shadow.map = null;
-    }
-    if (shadowsOn) {
-      this.sun.shadow.mapSize.set(cfg.shadowMap, cfg.shadowMap);
-    }
+    this.shadows.configure(shadowsOn && cfg.shadowFar > 0, Math.max(512, cfg.shadowMap), Math.max(512, cfg.shadowFar));
     if (shadowsToggled) {
       // three.js bakes USE_SHADOWMAP into each lit program when it compiles
       // and does not recompile when shadowMap.enabled changes, so without
@@ -225,23 +244,20 @@ export class Engine {
       });
     }
     this.weather.particleScale = cfg.particleScale;
-    if (cfg.bloom && !this.composer) {
-      this.composer = new EffectComposer(this.renderer);
-      this.composer.renderTarget1.samples = 4;
-      this.composer.renderTarget2.samples = 4;
-      this.renderPass = new RenderPass(this.scene, this.camera.camera);
-      this.bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.28, 0.5, 0.82);
-      this.composer.addPass(this.renderPass);
-      this.composer.addPass(this.bloomPass);
-      this.composer.addPass(new OutputPass());
+    const usePost = tier !== 'low';
+    const opts = { ao: cfg.ao, bloom: cfg.bloom, samples: cfg.antialias ? 4 : 0 };
+    if (usePost && !this.post) this.post = new PostStack(this.scene, this.camera.camera, opts);
+    else if (usePost && this.post) this.post.configure(opts);
+    else if (!usePost && this.post) {
+      this.post.dispose();
+      this.post = null;
     }
-    if (!cfg.bloom && this.composer) {
-      for (const pass of this.composer.passes) pass.dispose();
-      this.composer.dispose();
-      this.composer = null;
-      this.bloomPass = null;
-    }
-    this.composer?.setPixelRatio(this.renderer.getPixelRatio());
+    this.resizePost();
+  }
+
+  private resizePost(): void {
+    const pr = this.renderer.getPixelRatio();
+    this.post?.setSize(window.innerWidth * pr, window.innerHeight * pr);
   }
 
   setWorld(world: WorldBase): void {
@@ -515,17 +531,19 @@ export class Engine {
 
       // environment (runs in replay too — sky/weather are part of the scene)
       const v = this.vehicle;
-      this.sky.update(dt, this.scene, this.sun, this.moon, this.hemi, v.x, v.z);
       const wv = v.worldVel;
       this.weather.update(dt, this.scene, v.x, v.y, v.z, wv.x, wv.z);
-      this.sun.intensity *= 1 - this.weather.skyDim;
+      this.sky.overcast = clamp01(this.weather.skyDim / 0.45);
+      this.sky.update(dt, this.scene, this.sun, this.moon, this.hemi, v.x, v.z);
       this.skyDome.cloudCover = this.weather.cloudCover;
-      this.skyDome.overcast = this.weather.skyDim;
+      this.skyDome.overcast = this.sky.overcast;
       const cp = this.camera.camera.position;
-      this.skyDome.update(dt, cp.x, cp.y, cp.z, this.sky, this.sky.sunPos, this.sky.moonPos, (this.scene.fog as THREE.Fog).color);
+      this.skyDome.pixelAngle = ((this.camera.camera.fov * Math.PI) / 180) / Math.max(1, this.renderer.domElement.height);
+      this.skyDome.update(dt, cp.x, cp.y, cp.z, this.sky, this.sky.sunPos, this.sky.moonPos, (this.scene.fog as THREE.Fog).color, this.renderer);
+      this.syncAtmosphere();
       const env = this.skyDome.refreshEnvironment(this.renderer, this.sky);
       if (env && env !== this.scene.environment) this.scene.environment = env;
-      this.scene.environmentIntensity = 1.0 - this.weather.skyDim * 0.35;
+      this.scene.environmentIntensity = 1.0;
       this.world.setNight?.(this.sky.nightFactor);
       this.world.setWetness?.(this.weather.wetness);
       this.world.setSnow?.(this.weather.snowCover);
@@ -586,7 +604,7 @@ export class Engine {
       pitchSlope: v.pitchSlope,
       yawRate: this.simulate ? v.yawRate : 0,
     });
-    this.sun.target.position.set(v.x, 0, v.z);
+    this.shadows.update(this.camera.camera, this.sky.sunDir);
 
     // audio
     const skid = clamp01(Math.max(v.frontSat, v.rearSat) - 0.92) * 8 * clamp01(v.speed / 6 - 0.2) + (v.wheelspin ? 0.35 : 0);
@@ -663,11 +681,13 @@ export class Engine {
       this.minimap?.update({ x: v.x, z: v.z, heading: v.heading, speed: v.speed }, this.routeOverlay ?? undefined, this.mapMarkers);
     }
 
-    // main render (bloom composer at high tiers)
+    // main render (HDR post stack except on the lowest tier)
     this.renderer.setScissorTest(false);
-    if (this.composer && this.bloomPass?.enabled) {
-      this.renderPass.camera = this.camera.camera;
-      this.composer.render();
+    this.renderer.toneMappingExposure = this.exposure;
+    if (this.post) {
+      this.post.exposure = this.exposure;
+      this.post.toneMap = this.toneMap;
+      this.post.render(this.renderer, this.camera.camera, dt);
     } else {
       this.renderer.render(this.scene, this.camera.camera);
     }
@@ -703,8 +723,7 @@ export class Engine {
   private onResize(): void {
     this.renderer.setPixelRatio(renderPixelRatio(this.tier, window.innerWidth, window.innerHeight, devicePixelRatio));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.composer?.setPixelRatio(this.renderer.getPixelRatio());
-    this.composer?.setSize(window.innerWidth, window.innerHeight);
+    this.resizePost();
     this.camera.camera.aspect = window.innerWidth / window.innerHeight;
     this.camera.camera.updateProjectionMatrix();
   }
