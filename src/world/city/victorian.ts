@@ -199,17 +199,17 @@ function shopfront(b: CityBuilder, W: Wall, o: VicOpts, s0: number, s1: number, 
     // bulkhead (panelled)
     b.m(Surf.Paint, sh.bulkhead);
     W.box(x0, x1, 0, bulkH, T, T + 0.1, 0b001010);
-    // glass: one or two panes
+    // glass: one sheet per window run (its panes, and the transom lights
+    // above, share one interior: uv spans the run, p1/p2 its full size)
     const panes = x1 - x0 > 2.6 ? 2 : 1;
     const pw = (x1 - x0) / panes;
-    for (let i = 0; i < panes; i++) {
-      const g0 = x0 + i * pw;
-      b.surf(Surf.GlassShop, o.seed + i * 17 + Math.round(g0 * 7), pw / 0.025, (transom - bulkH) / 0.025);
-      W.rect(g0, g0 + pw, bulkH, transom, T, [0, 0, pw, transom - bulkH]);
-      if (i > 0) {
-        b.m(frameSurf, sh.frame, frameP1);
-        W.box(g0 - 0.03, g0 + 0.03, bulkH, transom, T, T + 0.06, 0b111010);
-      }
+    const runW = x1 - x0;
+    const runH = top - bulkH;
+    b.surf(Surf.GlassShop, o.seed, runW / 0.025, runH / 0.025);
+    W.rect(x0, x1, bulkH, transom, T, [0, 0, runW, transom - bulkH]);
+    for (let i = 1; i < panes; i++) {
+      b.m(frameSurf, sh.frame, frameP1);
+      W.box(x0 + i * pw - 0.03, x0 + i * pw + 0.03, bulkH, transom, T, T + 0.06, 0b111010);
     }
     // frame: sill rail, jambs, transom bar
     b.m(frameSurf, sh.frame, frameP1);
@@ -218,8 +218,8 @@ function shopfront(b: CityBuilder, W: Wall, o: VicOpts, s0: number, s1: number, 
     W.box(x0, x0 + 0.06, bulkH, top, T, T + 0.07, 0b101010);
     W.box(x1 - 0.06, x1, bulkH, top, T, T + 0.07, 0b011010);
     // transom lights
-    b.surf(Surf.GlassShop, o.seed + 91, (x1 - x0) / 0.025, (top - transom - 0.05) / 0.025);
-    W.rect(x0 + 0.06, x1 - 0.06, transom + 0.05, top, T, [0, 0, x1 - x0 - 0.12, top - transom - 0.05]);
+    b.surf(Surf.GlassShop, o.seed, runW / 0.025, runH / 0.025);
+    W.rect(x0 + 0.06, x1 - 0.06, transom + 0.05, top, T, [0.06, transom + 0.05 - bulkH, runW - 0.06, runH]);
   }
   // recessed entry: tiled floor, angled-in returns (as straight returns), door at the back
   if (ee - es > 0.6) {
@@ -229,7 +229,7 @@ function shopfront(b: CityBuilder, W: Wall, o: VicOpts, s0: number, s1: number, 
     b.m(Surf.Paint, sh.bulkhead);
     W.sideR(es, 0, bulkH, T - depthIn, T);
     W.sideL(ee, 0, bulkH, T - depthIn, T);
-    b.surf(Surf.GlassShop, o.seed + 5, depthIn / 0.025, (transom - bulkH) / 0.025);
+    b.surf(Surf.GlassShop, o.seed, depthIn / 0.025, (transom - bulkH) / 0.025);
     W.sideR(es, bulkH, transom, T - depthIn, T);
     W.sideL(ee, bulkH, transom, T - depthIn, T);
     // door + sidelights at the back of the recess
@@ -244,7 +244,7 @@ function shopfront(b: CityBuilder, W: Wall, o: VicOpts, s0: number, s1: number, 
     W.box(d0 + dw - 0.09, d0 + dw, 0.12, 2.2, bt, bt + 0.05, 0b011010);
     W.box(d0, d0 + dw, 2.2, 2.32, bt, bt + 0.05, 0b000110);
     W.rect(d0, d0 + dw, 2.32, top, bt);
-    b.surf(Surf.GlassShop, o.seed + 33, (dw - 0.18) / 0.025, 2.08 / 0.025);
+    b.surf(Surf.GlassShop, o.seed, (dw - 0.18) / 0.025, 2.08 / 0.025);
     W.rect(d0 + 0.09, d0 + dw - 0.09, 0.12, 2.2, bt - 0.01, [0, 0, dw - 0.18, 2.08]);
     // ceiling of the recess
     b.m(Surf.Paint, sh.frame);

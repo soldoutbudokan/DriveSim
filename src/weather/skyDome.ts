@@ -24,6 +24,7 @@ import type { SkySystem } from './sky';
 import { SUN_E } from './sky';
 import { SkyLut, SKY_LUT_MAPPING_GLSL } from '../render/atmosphere';
 import { CloudMap, CLOUD_TILE_KM } from '../render/cloudMap';
+import { CloudNoise } from '../render/cloudNoise';
 
 const VERT = /* glsl */ `
 varying vec3 vDir;
@@ -59,10 +60,16 @@ uniform vec3 uGround;
 uniform float uTime;
 uniform float uEnvPass;
 uniform sampler2D uCloudMap;
+uniform highp sampler3D uCloudNoise;
 uniform float uCamY;
 uniform float uPixelAngle;
 const float CLOUD_BASE = 1450.0;
-const float CLOUD_TOP = 2450.0;
+const float CLOUD_TOP = 2650.0;
+// shape noise tiles every 2.6 km, erosion detail every 520 m (64 voxels)
+const float SHAPE_TILE = 2600.0;
+const float DETAIL_TILE = 520.0;
+// extinction of dense cumulus, per metre
+const float SIGMA = 0.07;
 const float CLOUD_TILE = ${(CLOUD_TILE_KM * 1000).toFixed(1)};
 const float CLOUD_TEXEL = ${((CLOUD_TILE_KM * 1000) / 1024).toFixed(2)};
 
@@ -86,14 +93,63 @@ vec3 hash33(vec3 p3) {
   p3 += dot(p3, p3.yxz + 33.33);
   return fract((p3.xxy + p3.yxx) * p3.zyx);
 }
-// heap height 0..1 of the cumulus field at a point (metres)
-float cloudHeap(vec2 xz, float lod) {
-  vec2 uv = xz / (CLOUD_TILE * 1.45) + uCloudOffset;
+float remap(float v, float a, float b, float c, float d) { return c + (v - a) / (b - a) * (d - c); }
+
+// weather coverage 0..1 of the cumulus field at a point (metres, wind-moved);
+// soft-edged, so the 3D noise (not the map) shapes each cloud's outline
+float cloudCover(vec2 xz, float lod) {
+  vec2 uv = xz / (CLOUD_TILE * 1.45);
   vec4 m = textureLod(uCloudMap, uv, lod);
-  float g2 = textureLod(uCloudMap, uv * 3.7 + 0.21, lod + 1.9).g;
-  float v = m.r * 0.9 + (m.b - 0.5) * 1.1 + (m.g - 0.5) * 0.16 + (g2 - 0.5) * 0.07;
+  float v = m.r * 0.9 + (m.b - 0.5) * 1.1 + (m.g - 0.5) * 0.16;
   float th = mix(1.3, 0.25, uCloudCover);
-  return clamp((v - th) / 0.8, 0.0, 1.0);
+  return smoothstep(th - 0.3, th + 0.45, v);
+}
+
+// Cumulus density at p (Nubis-style): the weather map says where clouds are
+// and how tall; Perlin-Worley noise gives the lobed shape, narrowing with
+// height into domes over flat bases; Worley fBm erodes it — a little at the
+// base, cauliflower billows on the flanks and top.
+float cloudDensity(vec3 p, float lod, bool detail) {
+  float f = (p.y - CLOUD_BASE) / (CLOUD_TOP - CLOUD_BASE);
+  if (f < 0.0 || f > 1.0) return 0.0;
+  float wc = cloudCover(p.xz, lod);
+  if (wc <= 0.0) return 0.0;
+  float topH = 0.18 + 0.82 * wc * wc;
+  float hf = f / topH;
+  if (hf >= 1.0) return 0.0;
+  float prof = smoothstep(0.0, 0.035 / topH, hf) * (1.0 - smoothstep(0.25, 1.0, hf));
+  vec4 n = textureLod(uCloudNoise, p / vec3(SHAPE_TILE, SHAPE_TILE * 0.6, SHAPE_TILE), lod * 0.6);
+  float lowF = n.g * 0.625 + n.b * 0.25 + n.a * 0.125;
+  float shape = remap(n.r, lowF - 1.0, 1.0, 0.0, 1.0);
+  float base = clamp(remap(shape * prof, 1.0 - wc * 0.8, 1.0, 0.0, 1.0), 0.0, 1.0);
+  if (!detail || base <= 0.0) return base;
+  vec3 dn = textureLod(uCloudNoise, p / DETAIL_TILE + vec3(0.0, 0.31, 0.0), lod * 0.6).gba;
+  float hfn = dn.x * 0.625 + dn.y * 0.25 + dn.z * 0.125;
+  hfn = mix(1.0 - hfn, hfn, clamp(hf * 5.0, 0.0, 1.0));
+  float ero = mix(0.14, 0.5, clamp(hf * 3.0, 0.0, 1.0));
+  return clamp(remap(base, hfn * ero, 1.0, 0.0, 1.0), 0.0, 1.0);
+}
+
+// conservative "might there be cloud here" test for the coarse steps: the
+// shape before erosion, with a margin so thin edges are not stepped over
+bool cloudNear(vec3 p, float lod) {
+  float f = (p.y - CLOUD_BASE) / (CLOUD_TOP - CLOUD_BASE);
+  if (f < 0.0 || f > 1.0) return false;
+  float wc = cloudCover(p.xz, lod);
+  if (wc <= 0.0) return false;
+  float topH = 0.18 + 0.82 * wc * wc;
+  float hf = f / topH;
+  if (hf >= 1.0) return false;
+  float prof = smoothstep(0.0, 0.035 / topH, hf) * (1.0 - smoothstep(0.25, 1.0, hf));
+  vec4 n = textureLod(uCloudNoise, p / vec3(SHAPE_TILE, SHAPE_TILE * 0.6, SHAPE_TILE), lod * 0.6 + 1.0);
+  float lowF = n.g * 0.625 + n.b * 0.25 + n.a * 0.125;
+  float shape = remap(n.r, lowF - 1.0, 1.0, 0.0, 1.0);
+  return shape * prof > 1.0 - wc * 0.8 - 0.12;
+}
+
+float hg(float mu, float g) {
+  float g2 = g * g;
+  return (1.0 - g2) / pow(max(1.0 + g2 - 2.0 * g * mu, 1e-4), 1.5);
 }
 
 vec3 hazeColor(vec3 d) {
@@ -152,59 +208,84 @@ void main() {
     sky += vec3(0.75, 0.8, 0.9) * (mdisc * 0.9 + mglow) * uNight * (1.0 - uOvercast * 0.9);
   }
 
-  // --- cumulus layer: dome-shaped heaps between 1.45 and 2.45 km ---
-  // March the slab along the view ray; a point is inside a cloud when its
-  // height in the slab is below the local heap height, so heaps have flat
-  // bases and rounded tops, and low on the horizon you see their flanks.
+  // --- cumulus: ray-marched volume between 1.45 and 2.65 km ---
   if (y > 0.008) {
     vec3 zen = texture2D(uSkyLut, vec2(0.5, 1.0)).rgb * uSkyScale;
-    vec3 sunH = vec3(uSunDir.x, 0.0, uSunDir.z);
-    float sl = length(sunH);
-    vec2 toSun = sl > 1e-4 ? sunH.xz / sl : vec2(1.0, 0.0);
-    float fwd = pow(max(mu, 0.0), 8.0);
+    vec3 wind = vec3(uCloudOffset.x, 0.0, uCloudOffset.y) * (CLOUD_TILE * 1.45);
+    vec3 cam = vec3(uCamXZ.x, uCamY, uCamXZ.y) + wind;
     float tB = (CLOUD_BASE - uCamY) / y;
-    float tT = min((CLOUD_TOP - uCamY) / y, tB + 24000.0);
+    float tT = min((CLOUD_TOP - uCamY) / y, tB + 9000.0);
     float trans = 1.0;
     vec3 acc = vec3(0.0);
-    float tFirst = -1.0;
-    if (tB < 60000.0) {
-      const int N = 36;
-      float dt = (tT - tB) / float(N);
-      float stepA = 1.0 - exp(-dt / 70.0);
-      // interleaved gradient noise: breaks step banding into a fine, stable dither
-      float ign = 0.25 + 0.5 * hash12(floor(gl_FragCoord.xy));
-      for (int i = 0; i < N; i++) {
-        float t = tB + (float(i) + ign) * dt;
-        vec3 p = vec3(uCamXZ.x, uCamY, uCamXZ.y) + d * t;
+    float tW = 0.0;
+    float wSum = 0.0;
+    if (tB < 50000.0) {
+      // coarse steps through clear air; on entering a cloud, back up and
+      // march it in fine steps (so edges stay soft instead of banding)
+      float span = tT - tB;
+      float dtC = span / (uEnvPass > 0.5 ? 12.0 : 28.0);
+      float dtF = clamp(span / 90.0, 14.0, 60.0) * (uEnvPass > 0.5 ? 3.0 : 1.0);
+      float jit = hash12(floor(gl_FragCoord.xy));
+      // phase: forward lobe for silver linings, back lobe for sunlit faces
+      float ph0 = mix(hg(mu, 0.7), hg(mu, -0.25), 0.45);
+      float ph1 = mix(hg(mu, 0.35), hg(mu, -0.12), 0.45);
+      float ph2 = mix(hg(mu, 0.17), hg(mu, -0.06), 0.45);
+      vec3 sunL = uSunLight * 0.3;
+      vec3 ambTop = zen * 1.05 + uNightHorizon * 1.6 * uNightSky;
+      vec3 ambBot = zen * 0.3 + uGround * 0.55 + uNightHorizon * 1.2 * uNightSky;
+      float lod = clamp(log2(max(tB * uPixelAngle / max(y, 0.05), 1.0) / (SHAPE_TILE / 64.0)) + 1.0, 0.0, 5.0);
+      float t = tB + jit * dtC;
+      float fine = 0.0;
+      for (int i = 0; i < 110; i++) {
+        if (t > tT) break;
+        vec3 p = cam + d * t;
+        if (fine <= 0.0) {
+          // cheap probe: shape only
+          if (cloudNear(p, lod)) {
+            fine = 30.0;
+            t = max(tB, t - dtC) + jit * dtF;
+          } else t += dtC;
+          continue;
+        }
+        float dens = cloudDensity(p, lod, true);
+        if (dens < 0.004) {
+          fine -= 1.0;
+          t += dtF;
+          continue;
+        }
+        fine = 30.0;
+        // optical depth toward the sun: four taps, widening
+        float od = cloudDensity(p + uSunDir * 9.0, lod, true) * 16.0;
+        od += cloudDensity(p + uSunDir * 30.0, lod + 0.5, false) * 40.0;
+        od += cloudDensity(p + uSunDir * 95.0, lod + 0.5, false) * 85.0;
+        od += cloudDensity(p + uSunDir * 210.0, lod + 1.0, false) * 150.0;
+        od += cloudDensity(p + uSunDir * 420.0, lod + 1.5, false) * 270.0;
+        od *= SIGMA;
+        // multiple scattering as three octaves (Wrenninge)
+        float sc = exp(-od) * ph0 + 0.5 * exp(-od * 0.35) * ph1 + 0.25 * exp(-od * 0.12) * ph2;
+        // powder: thin edges facing away from the sun scatter less back at you
+        sc *= mix(1.0, 1.0 - exp(-dens * 6.0), 0.6 * (1.0 - max(mu, 0.0)));
         float f = (p.y - CLOUD_BASE) / (CLOUD_TOP - CLOUD_BASE);
-        float lod = clamp(log2(max(t * uPixelAngle / max(y, 0.05), 1.0) / CLOUD_TEXEL), 0.0, 7.0);
-        float h = cloudHeap(p.xz, lod);
-        // rounded tops, steep flanks, flat base
-        float top = sqrt(h) * 0.95;
-        float dens = smoothstep(0.0, 0.2 + 0.03 * lod, top - f);
-        if (dens < 0.003) continue;
-        // sunlit flank: does the heap thin out toward the sun here?
-        float hs = cloudHeap(p.xz + toSun * 160.0, lod);
-        float flank = clamp((h - hs) * 3.0, -1.0, 1.0);
-        float lit = clamp(0.12 + 0.95 * f + 0.55 * flank, 0.0, 1.0);
-        lit = lit * lit * (3.0 - 2.0 * lit);
-        vec3 sunC = uSunLight * 0.42 * lit * (0.8 + 1.6 * fwd * (0.25 + (1.0 - dens)));
-        vec3 amb = zen * mix(0.5, 1.0, f) + uGround * 0.3 * (1.0 - f);
-        vec3 c = sunC + amb * 0.8 + uNightHorizon * 1.8 * uNightSky * (1.0 - 0.5 * f);
-        float a = dens * stepA;
-        if (tFirst < 0.0) tFirst = t;
-        acc += trans * a * c;
-        trans *= 1.0 - a;
-        if (trans < 0.03) break;
+        vec3 amb = mix(ambBot, ambTop, smoothstep(0.0, 0.7, f)) * (0.6 + 0.4 * exp(-od * 0.2));
+        vec3 src = sunL * sc + amb;
+        float Ts = exp(-dens * SIGMA * dtF);
+        float a = trans * (1.0 - Ts);
+        acc += a * src;
+        tW += a * t;
+        wSum += a;
+        trans *= Ts;
+        if (trans < 0.02) break;
+        t += dtF;
       }
     }
     float alpha = 1.0 - trans;
     if (alpha > 0.001) {
       vec3 cc = acc / alpha;
       cc = mix(cc, vec3(0.80, 0.83, 0.86) * skyLum * 0.6, clamp(uOvercast * 1.3, 0.0, 1.0));
-      float ap = 1.0 - exp(-tFirst / 17000.0);
-      cc = mix(cc, sky, ap * 0.92);
-      alpha *= smoothstep(0.008, 0.045, y) * (1.0 - smoothstep(30000.0, 58000.0, tFirst));
+      float tm = tW / max(wSum, 1e-5);
+      float ap = 1.0 - exp(-tm / 19000.0);
+      cc = mix(cc, sky, ap * 0.9);
+      alpha *= smoothstep(0.008, 0.045, y) * (1.0 - smoothstep(32000.0, 50000.0, tm));
       sky = mix(sky, cc, alpha);
     }
     // overcast / fog / rain: a closed stratus deck with gentle texture
@@ -233,6 +314,7 @@ export class SkyDome {
   readonly material: THREE.ShaderMaterial;
   readonly lut = new SkyLut();
   readonly clouds = new CloudMap();
+  readonly cloudNoise = new CloudNoise();
   /** Radians per screen pixel of the main camera (cloud texture LOD). */
   pixelAngle = 0.0012;
   private envScene = new THREE.Scene();
@@ -271,6 +353,7 @@ export class SkyDome {
       uTime: { value: 0 },
       uEnvPass: { value: 0 },
       uCloudMap: { value: this.clouds.target.texture },
+      uCloudNoise: { value: this.cloudNoise.texture },
       uCamY: { value: 2 },
       uPixelAngle: { value: 0.0012 },
     };
@@ -334,6 +417,7 @@ export class SkyDome {
     u.uPixelAngle.value = this.pixelAngle;
     if (renderer) {
       this.clouds.ensure(renderer);
+      this.cloudNoise.ensure(renderer);
       this.lut.update(renderer, sky.sunDir);
     }
   }
@@ -342,11 +426,17 @@ export class SkyDome {
    * Bake the dome into a PMREM environment when the light has moved enough.
    * Returns the (possibly unchanged) environment texture.
    */
+  /** Draw the dome with its environment material (no sun disc) — for reflection probes. */
+  useEnvMaterial(env: boolean): void {
+    this.mesh.material = env ? this.envMaterial : this.material;
+  }
+
   refreshEnvironment(renderer: THREE.WebGLRenderer, sky: SkySystem, force = false): THREE.Texture | null {
     const moved = Math.abs(sky.hour - this.envHour) > 0.06 || Math.abs(this.overcast - this.envOvercast) > 0.06;
     if (!force && this.envTarget && !moved) return this.envTarget.texture;
     this.lut.update(renderer, sky.sunDir, force);
     this.clouds.ensure(renderer);
+    this.cloudNoise.ensure(renderer);
     this.envMesh.position.set(0, 0, 0);
     this.pmrem ??= new THREE.PMREMGenerator(renderer);
     const prev = this.envTarget;

@@ -13,6 +13,7 @@ import { cityUniforms } from '../world/city/cityMaterial';
 import { fogUniforms } from '../render/atmoFog';
 import { SunShadows } from '../render/sunShadows';
 import { PostStack, type ToneMap } from '../render/postStack';
+import { CityProbe } from '../render/cityProbe';
 import { SkySystem, SUN_E } from '../weather/sky';
 import { SkyDome } from '../weather/skyDome';
 import { WeatherSystem } from '../weather/weather';
@@ -106,6 +107,8 @@ export class Engine {
   private prevNight = 0;
   /** HDR post stack (AO, bloom, grade); null on the lowest tier, which renders straight to the screen. */
   post: PostStack | null = null;
+  /** Street-level reflection capture for scene.environment (medium/high tiers). */
+  probe: CityProbe | null = null;
   /** Scene exposure (both the post grade and the direct path). */
   exposure = 1.0;
   toneMap: ToneMap = 'aces';
@@ -252,6 +255,13 @@ export class Engine {
       this.post.dispose();
       this.post = null;
     }
+    const useProbe = tier !== 'low';
+    if (useProbe && !this.probe) this.probe = new CityProbe(this.renderer, tier === 'high' ? 128 : 64);
+    else if (!useProbe && this.probe) {
+      this.probe.dispose();
+      this.probe = null;
+      this.scene.environment = this.skyDome.refreshEnvironment(this.renderer, this.sky, true);
+    }
     this.resizePost();
   }
 
@@ -331,6 +341,7 @@ export class Engine {
   respawn(): void {
     if (!this.safePose) this.safePose = this.world.spawn();
     this.vehicle.teleport(this.safePose);
+    this.probe?.invalidate();
     this.signal = 'off';
     this.camera.snap();
     this.hud.toast('Respawned at the last safe spot.', 'info');
@@ -338,6 +349,7 @@ export class Engine {
 
   spawnAt(pose: VehiclePose): void {
     this.vehicle.teleport(pose);
+    this.probe?.invalidate();
     this.safePose = { ...pose };
     this.signal = 'off';
     this.scanSince = this.simTime;
@@ -541,7 +553,10 @@ export class Engine {
       this.skyDome.pixelAngle = ((this.camera.camera.fov * Math.PI) / 180) / Math.max(1, this.renderer.domElement.height);
       this.skyDome.update(dt, cp.x, cp.y, cp.z, this.sky, this.sky.sunPos, this.sky.moonPos, (this.scene.fog as THREE.Fog).color, this.renderer);
       this.syncAtmosphere();
-      const env = this.skyDome.refreshEnvironment(this.renderer, this.sky);
+      const skyEnv = this.skyDome.refreshEnvironment(this.renderer, this.sky);
+      const env = this.probe
+        ? this.probe.update(this.renderer, this.scene, dt, v.x, v.y, v.z, this.sky.sunDir.y, (e) => this.skyDome.useEnvMaterial(e), this.playerVisual ? [this.playerVisual.root] : []) ?? skyEnv
+        : skyEnv;
       if (env && env !== this.scene.environment) this.scene.environment = env;
       this.scene.environmentIntensity = 1.0;
       this.world.setNight?.(this.sky.nightFactor);
