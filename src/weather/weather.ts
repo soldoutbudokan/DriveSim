@@ -22,10 +22,11 @@ interface WeatherProfile {
 }
 
 const PROFILES: Record<WeatherKind, WeatherProfile> = {
-  clear: { grip: 1, fogNear: 250, fogFar: 1500, rainAudio: 0, particles: null, skyDim: 0, cloud: 0.38, wet: 0, snow: 0 },
-  rain: { grip: 0.74, fogNear: 150, fogFar: 800, rainAudio: 1, particles: 'rain', skyDim: 0.45, cloud: 0.96, wet: 1, snow: 0 },
-  fog: { grip: 0.95, fogNear: 18, fogFar: 150, rainAudio: 0, particles: null, skyDim: 0.3, cloud: 0.85, wet: 0.35, snow: 0 },
-  snow: { grip: 0.52, fogNear: 60, fogFar: 420, rainAudio: 0.25, particles: 'snow', skyDim: 0.35, cloud: 0.92, wet: 0.3, snow: 1 },
+  // fogNear = haze scale height (m), fogFar = visibility (m): see render/atmoFog.ts
+  clear: { grip: 1, fogNear: 900, fogFar: 26000, rainAudio: 0, particles: null, skyDim: 0, cloud: 0.38, wet: 0, snow: 0 },
+  rain: { grip: 0.74, fogNear: 1400, fogFar: 2600, rainAudio: 1, particles: 'rain', skyDim: 0.45, cloud: 0.96, wet: 1, snow: 0 },
+  fog: { grip: 0.95, fogNear: 140, fogFar: 190, rainAudio: 0, particles: null, skyDim: 0.3, cloud: 0.85, wet: 0.35, snow: 0 },
+  snow: { grip: 0.52, fogNear: 700, fogFar: 900, rainAudio: 0.25, particles: 'snow', skyDim: 0.35, cloud: 0.92, wet: 0.3, snow: 1 },
 };
 
 const RAIN_COUNT = 1800;
