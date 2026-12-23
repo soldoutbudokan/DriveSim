@@ -182,5 +182,5 @@ export function smat(key: string): THREE.Material {
 export function streetNight(f: number): void {
   for (const mm of streetNightMats) mm.emissiveIntensity = (mm.userData.day ?? 0) * (1 - f) + f * (mm.userData.night ?? 1);
   // ground light pools fade in over dusk
-  poolMaterial().opacity = Math.max(0, Math.min(1, (f - 0.15) / 0.6)) * 0.85;
+  poolMaterial().opacity = Math.max(0, Math.min(1, (f - 0.15) / 0.6)) * 0.72;
 }

@@ -159,9 +159,9 @@ export function dressBlockFace(furn: Furniture, opts: BlockFaceOpts): BlockFaceR
     if (strip.take(sc, 0.7, 0.7, 0, 1)) furn.pubCorral(fc.x, fc.z, hWalk(fc) + Math.PI, fc.y, rng() < 0.5 ? 2 : 4);
   }
 
-  /* ---- trees: pits every 8–12 m, some empty or missing ---- */
+  /* ---- trees: main-street pits every 13–17 m (3–6 per 80–100 m face), boulevard trees every 8–11 m ---- */
   {
-    const step = main ? 9 + rng() * 3 : 8 + rng() * 3;
+    const step = main ? 13 + rng() * 4 : 8 + rng() * 3;
     for (let s = s0 + 4 + rng() * 3; s <= s1 - 3; s += step + jitter(2.5)) {
       const d = main ? 0.72 : 0.8;
       if (!strip.take(s, 0.75, 0.75, 0, 1.4)) continue;
@@ -170,8 +170,8 @@ export function dressBlockFace(furn: Furniture, opts: BlockFaceOpts): BlockFaceR
         const r = rng();
         const kind: PitKind = r < 0.35 ? 'grate' : r < 0.75 ? 'open' : 'pebble';
         furn.treePit(f.x, f.z, hAlong(f), f.y, kind, kind === 'grate' ? 1.2 : 1.3);
-        // ~15 % of pits stand empty (dead tree removed)
-        if (rng() > 0.15) treePits.push({ x: f.x, z: f.z });
+        // ~20 % of pits stand empty (dead tree removed)
+        if (rng() > 0.2) treePits.push({ x: f.x, z: f.z });
       } else if (rng() > 0.1) {
         treePits.push({ x: f.x, z: f.z });
       }
@@ -191,7 +191,7 @@ export function dressBlockFace(furn: Furniture, opts: BlockFaceOpts): BlockFaceR
 
   if (main) {
     /* ---- post-and-rings: clusters of 2–4 near the ends + singles ---- */
-    const want = 4 + Math.floor(rng() * 5);
+    const want = 5 + Math.floor(rng() * 4);
     let placed = 0;
     const clusterAt = [s0 + 3 + rng() * 6, s1 - 9 - rng() * 6, s0 + L * (0.4 + rng() * 0.2)];
     for (const c of clusterAt) {

@@ -16,7 +16,7 @@ import { Parts, lathe } from './shapes';
 export type LampKind = 'hps' | 'led';
 
 /** Light colours for the night pools (sRGB hex). */
-export const POOL_COLOR: Record<LampKind | 'mh', number> = { hps: 0xff9a3c, led: 0xffd9a8, mh: 0xe9ecdc };
+export const POOL_COLOR: Record<LampKind | 'mh', number> = { hps: 0xffa24e, led: 0xffdcb0, mh: 0xe9ecdc };
 
 /** Taper a TubeGeometry's radius from r0 (start) to r1 (end). */
 export function taperTube(curve: THREE.Curve<THREE.Vector3>, segs: number, r0: number, r1: number, radial = 8): THREE.BufferGeometry {
