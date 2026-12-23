@@ -66,7 +66,7 @@ function fillLakeshoreBelt(boxes: BoxInstances, rng: () => number): void {
     const zc = (z0 + z1) / 2;
     const d = z1 - z0;
     if (r < 0.36) {
-      addTower(boxes, rng, cx, zc, Math.min(w - 6, 24 + rng() * 6), 20 + rng() * 6, 78 + rng() * 62, { kind: 'condo', podiumH: 9 + Math.floor(rng() * 3) * 4.2 });
+      addTower(boxes, rng, cx, zc, Math.min(w - 6, 24 + rng() * 6), 20 + rng() * 6, 78 + rng() * 62, { kind: 'condo', podiumH: 9 + Math.floor(rng() * 3) * 4.2, lit: 0.22 + rng() * 0.16 });
       continue;
     }
     const floors = 8 + Math.floor(rng() * 9);
@@ -82,7 +82,7 @@ function fillLakeshoreBelt(boxes: BoxInstances, rng: () => number): void {
       bayW: condo ? 3.0 : 2.8,
       wall: pick(BELT_SLAB),
       glass: pick(BELT_GLASS),
-      lit: 0.3 + rng() * 0.2,
+      lit: 0.2 + rng() * 0.16,
       seed: rng() * 100,
     });
   }

@@ -275,7 +275,7 @@ const FRAG_MAIN = /* glsl */ `
       float run = fHash(vec2(floor(cell.x / 7.0), id.y) + seed * 7.7 + vFaceSeed * 3.1);
       float flr = fHash(vec2(id.y * 0.37, seed + 4.0));
       vec3 avg = vec3(1.0, 0.8, 0.58) * 0.5 * vLit * (0.3 + 1.1 * run * run) * (0.55 + 0.9 * flr);
-      emit = mix(on * lc, avg, far) * glassM * litable * uNight * 1.1;
+      emit = mix(on * lc, avg, far) * glassM * litable * uNight * 0.9;
     }
     fc = Fac(col, rough, metal, glassM, emit);
   }
