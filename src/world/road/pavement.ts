@@ -360,7 +360,7 @@ function patchRect(ctx: BuildCtx, edge: EdgeRT, sC: number, latC: number, hl: nu
   if (sB - sA < 0.3) return;
   const st = path.stations(sA, sB, edge.hasElevation ? 1.5 : 4);
   const p0 = path.at(sC, latC);
-  const ch = ctx.chunk(edge.def.kind === 'ramp' ? 'patch' : 'patch', p0.x, p0.z);
+  const ch = ctx.chunk('patch', p0.x, p0.z);
   const lift = 0.002;
   for (const strip of strips) {
     if (strip.kind === 'track' && !allowTrack) continue;
@@ -463,7 +463,8 @@ function buildDetails(ctx: BuildCtx, edge: EdgeRT): void {
   const inRange = (s: number): boolean => ranges.some(([a, b]) => s > a + 1 && s < b - 1);
 
   // ---- utility-cut patches ----------------------------------------------------
-  const nPatch = Math.round(((m1 - m0) / (urban ? 38 : 160)) * (0.6 + r() * 0.8));
+  // downtown streets are a patchwork of cuts: about one every 20-30 m
+  const nPatch = Math.round(((m1 - m0) / (urban ? 24 : 160)) * (0.6 + r() * 0.8));
   for (let i = 0; i < nPatch; i++) {
     const sC = m0 + r() * (m1 - m0);
     if (!inRange(sC)) continue;
@@ -500,13 +501,14 @@ function buildDetails(ctx: BuildCtx, edge: EdgeRT): void {
 
   // ---- asphalt patches on the track slab ----------------------------------------
   if (edge.def.streetcar) {
-    const n = Math.round((m1 - m0) / 26);
+    // weathered asphalt (not fresh black) where the slab spalled along a rail
+    const n = Math.round((m1 - m0) / 45);
     for (let i = 0; i < n; i++) {
       const sC = m0 + r() * (m1 - m0);
       const track = r() < 0.5 ? 1 : -1;
       const rail = r() < 0.5 ? 1 : -1;
       const latC = track * (TRACK_OFFSET + rail * (0.7475 + 0.03)) + (r() - 0.5) * 0.3;
-      patchRect(ctx, edge, sC, latC, 0.8 + r() * 4, 0.25 + r() * 0.45, r(), 0.5 + r() * 0.3, true);
+      patchRect(ctx, edge, sC, latC, 0.8 + r() * 3, 0.25 + r() * 0.35, r(), 0.12 + r() * 0.25, true);
     }
   }
 

@@ -240,7 +240,7 @@ export function createRoadMaterials(): RoadMaterials {
   materials.set('paintWhite', paintMat('paintWhite', lin(0xe8e7df), 0.55));
   materials.set('paintYellow', paintMat('paintYellow', lin(0xe9ae22), 0.55));
   materials.set('paintGreen', paintMat('paintGreen', lin(0x3e9b4f), 0.6));
-  materials.set('seal', paintMat('seal', lin(0x141414), 0.5));
+  materials.set('seal', paintMat('seal', lin(0x141414), 0.58));
 
   // cast iron
   materials.set('manhole', ironMat('manhole', manholeTextures()));

@@ -174,7 +174,7 @@ void roadSurface() {
   alb *= 1.0 + macro + (seed - 0.5) * 0.1;
   alb *= mix(vec3(1.0), vec3(1.035, 1.0, 0.955), smoothstep(0.55, 0.85, nzA.g));
   float fresh = age;
-  if (isPatch) fresh = max(age, 0.45 + 0.4 * fract(seed * 7.13));
+  if (isPatch) fresh = isTrack ? age : max(age, 0.45 + 0.4 * fract(seed * 7.13));
 #ifndef TRACKBED
   // fresher binder still coats the aggregate: darker and flatter in tone
   vec3 freshAlb = mix(alb, vec3(dot(alb, vec3(0.333))), 0.6) * 0.32 + 0.012;
@@ -319,7 +319,7 @@ void roadSurface() {
   rough = mix(rough, 0.95, crackDark);
   // sealant: satin black, dulled by road dust (glossy only when wet)
   alb = mix(alb, vec3(0.011, 0.011, 0.0115), sealant * 0.95);
-  rough = mix(rough, 0.5, sealant);
+  rough = mix(rough, 0.58, sealant);
   tn = normalize(mix(tn, vec3(0.0, 0.0, 1.0), sealant * 0.8));
 
   rMetal = 0.0;
