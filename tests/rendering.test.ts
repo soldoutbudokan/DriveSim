@@ -54,7 +54,7 @@ describe('graphics resource lifecycle', () => {
     const disposed = vi.fn();
     oldTarget.addEventListener('dispose', disposed);
     const fromScene = vi.fn().mockReturnValue(nextTarget);
-    Object.assign(dome, { envTarget: oldTarget, pmrem: { fromScene }, lut: { update: vi.fn() }, clouds: { ensure: vi.fn() } });
+    Object.assign(dome, { envTarget: oldTarget, pmrem: { fromScene }, lut: { update: vi.fn() }, clouds: { ensure: vi.fn() }, cloudNoise: { ensure: vi.fn() } });
     const renderer = {} as THREE.WebGLRenderer;
     const sky = new SkySystem();
     expect(dome.refreshEnvironment(renderer, sky, true)).toBe(nextTarget.texture);

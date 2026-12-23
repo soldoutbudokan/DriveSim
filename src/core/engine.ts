@@ -109,6 +109,7 @@ export class Engine {
   post: PostStack | null = null;
   /** Street-level reflection capture for scene.environment (medium/high tiers). */
   probe: CityProbe | null = null;
+  private probeSize = 0;
   /** Scene exposure (both the post grade and the direct path). */
   exposure = 1.0;
   toneMap: ToneMap = 'aces';
@@ -255,12 +256,11 @@ export class Engine {
       this.post.dispose();
       this.post = null;
     }
-    const useProbe = tier !== 'low';
-    if (useProbe && !this.probe) this.probe = new CityProbe(this.renderer, tier === 'high' ? 128 : 64);
-    else if (!useProbe && this.probe) {
+    // the probe itself is created lazily by the frame loop
+    this.probeSize = tier === 'low' ? 0 : tier === 'high' ? 128 : 64;
+    if (this.probeSize === 0 && this.probe) {
       this.probe.dispose();
       this.probe = null;
-      this.scene.environment = this.skyDome.refreshEnvironment(this.renderer, this.sky, true);
     }
     this.resizePost();
   }
@@ -554,6 +554,7 @@ export class Engine {
       this.skyDome.update(dt, cp.x, cp.y, cp.z, this.sky, this.sky.sunPos, this.sky.moonPos, (this.scene.fog as THREE.Fog).color, this.renderer);
       this.syncAtmosphere();
       const skyEnv = this.skyDome.refreshEnvironment(this.renderer, this.sky);
+      if (this.probeSize > 0 && !this.probe) this.probe = new CityProbe(this.renderer, this.probeSize);
       const env = this.probe
         ? this.probe.update(this.renderer, this.scene, dt, v.x, v.y, v.z, this.sky.sunDir.y, (e) => this.skyDome.useEnvMaterial(e), this.playerVisual ? [this.playerVisual.root] : []) ?? skyEnv
         : skyEnv;
