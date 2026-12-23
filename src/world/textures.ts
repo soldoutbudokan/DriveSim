@@ -770,10 +770,14 @@ export function signTexture(kind: SignKind, text = ''): THREE.CanvasTexture {
   return t;
 }
 
-/** Atlas cell for a sign face (base canvas size: ~430 px/m, crisp at close range). */
+/**
+ * Atlas cell for a sign face. The base canvas sizes are ~430 px/m; atlas
+ * cells use 0.8 of that (~340 px/m: 0.1 m letters get ~34 px), which keeps
+ * a whole district's sign set inside one 2048² page.
+ */
 export function signAtlasRect(kind: SignKind, text = ''): AtlasRect {
   const [w, h] = signCanvasSize(kind);
-  return signAtlas().get(`sign|${kind}|${text}`, w, h, (g, ww, hh) => drawSignFace(g, kind, text, ww, hh), '#e9e9e4');
+  return signAtlas().get(`sign|${kind}|${text}`, w * 0.8, h * 0.8, (g, ww, hh) => drawSignFace(g, kind, text, ww, hh), '#e9e9e4');
 }
 
 /** Street-name blade (Toronto City blue, legacy standalone texture). */

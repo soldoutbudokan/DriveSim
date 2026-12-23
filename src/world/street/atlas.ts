@@ -25,9 +25,12 @@ export class Atlas {
   readonly texture: THREE.CanvasTexture;
   private g: CanvasRenderingContext2D;
   private cache = new Map<string, AtlasRect>();
-  /** Open shelves (rows); a cell goes into the first shelf of similar height with room. */
-  private shelves: Array<{ y: number; h: number; x: number }> = [];
-  private nextY = 0;
+  /**
+   * Skyline packer: the lowest filled edge across the page as x-sorted
+   * segments; each cell goes where it ends highest-up (bottom-left rule),
+   * which packs a stream of mixed-height cells far tighter than shelves.
+   */
+  private sky: Array<{ x: number; y: number; w: number }> = [];
   private full = false;
   private usedPx = 0;
 
@@ -39,6 +42,7 @@ export class Atlas {
     g.fillRect(0, 0, size, size);
     this.texture = colorTex(c, false, 8);
     this.texture.name = name;
+    this.sky = [{ x: 0, y: 0, w: size }];
   }
 
   has(key: string): boolean {
@@ -50,33 +54,54 @@ export class Atlas {
     return this.usedPx / (this.size * this.size);
   }
 
-  /** Find (or open) a shelf for a W×H cell; null when the atlas is full. */
+  /** Find a spot for a W×H cell; null when the atlas is full. */
   private slot(W: number, H: number): { x: number; y: number } | null {
-    for (const sh of this.shelves) {
-      // similar height (no more than 30 % waste) and room left on the row
-      if (H <= sh.h && H >= sh.h * 0.7 && sh.x + W <= this.size) {
-        const r = { x: sh.x, y: sh.y };
-        sh.x += W;
-        return r;
+    const S = this.size;
+    if (W > S || H > S) return null;
+    let best = -1;
+    let bestY = Infinity;
+    let bestW = Infinity;
+    for (let i = 0; i < this.sky.length; i++) {
+      const x = this.sky[i].x;
+      if (x + W > S) break;
+      // the cell rests on the highest segment it spans
+      let y = 0;
+      let rem = W;
+      for (let j = i; rem > 0 && j < this.sky.length; j++) {
+        y = Math.max(y, this.sky[j].y);
+        rem -= this.sky[j].w;
+      }
+      if (y + H > S) continue;
+      if (y < bestY || (y === bestY && this.sky[i].w < bestW)) {
+        best = i;
+        bestY = y;
+        bestW = this.sky[i].w;
       }
     }
-    // new shelf, rounded up a little so slightly taller cells can join it
-    const h = Math.min(this.size, Math.ceil(H * 1.08));
-    if (this.nextY + h > this.size || W > this.size) {
-      // last resort: any shelf tall enough with room
-      for (const sh of this.shelves) {
-        if (H <= sh.h && sh.x + W <= this.size) {
-          const r = { x: sh.x, y: sh.y };
-          sh.x += W;
-          return r;
-        }
+    if (best < 0) return null;
+    const x = this.sky[best].x;
+    // replace the covered span [x, x+W) with one segment at bestY + H
+    const next: Array<{ x: number; y: number; w: number }> = [];
+    for (const sg of this.sky) {
+      const s0 = sg.x;
+      const s1 = sg.x + sg.w;
+      if (s1 <= x || s0 >= x + W) {
+        next.push(sg);
+        continue;
       }
-      return null;
+      if (s0 < x) next.push({ x: s0, y: sg.y, w: x - s0 });
+      if (s0 <= x) next.push({ x, y: bestY + H, w: W });
+      if (s1 > x + W) next.push({ x: x + W, y: sg.y, w: s1 - x - W });
     }
-    const sh = { y: this.nextY, h, x: W };
-    this.shelves.push(sh);
-    this.nextY += h;
-    return { x: 0, y: sh.y };
+    // merge neighbours at equal height
+    const merged: Array<{ x: number; y: number; w: number }> = [];
+    for (const sg of next) {
+      const last = merged[merged.length - 1];
+      if (last && last.y === sg.y && last.x + last.w === sg.x) last.w += sg.w;
+      else merged.push({ ...sg });
+    }
+    this.sky = merged;
+    return { x, y: bestY };
   }
 
   /**

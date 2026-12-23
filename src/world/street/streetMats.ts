@@ -71,6 +71,7 @@ export function streetMaterials(): Map<string, THREE.Material> {
   m.set('cobraLED', std(0x5d6267, 0.45, 0.6));
   m.set('lampHPS', glow(0xfff2da, 0xffa040, 5.5, 0, { roughness: 0.2 }));
   m.set('lampLED', glow(0xf4f2ee, 0xffd6a0, 4.8, 0, { roughness: 0.2 }));
+  m.set('lampAcorn', glow(0xe8e4dc, 0xffb466, 2.6, 0, { roughness: 0.15 }));
   m.set('lampMH', glow(0xf4f2e6, 0xf4f2e2, 2.2, 0, { roughness: 0.15, transparent: true, opacity: 0.92 }));
   m.set('acornPole', std(0x1c1e1d, 0.5, 0.35));
 
@@ -88,8 +89,9 @@ export function streetMaterials(): Map<string, THREE.Material> {
   m.set('postRed', new THREE.MeshPhysicalMaterial({ color: 0xd3241b, roughness: 0.32, metalness: 0.05, clearcoat: 0.6, clearcoatRoughness: 0.25 }));
 
   /* ---- Coordinated Street Furniture (Astral / Bell) ---- */
-  m.set('csf', std(0x7a7f84, 0.42, 0.6, { roughnessMap: gr }));
-  m.set('csfDark', std(0x45494d, 0.5, 0.45));
+  // one CSF finish family: satin silver metal and graphite powder coat (not metallic)
+  m.set('csf', std(0x8a8f94, 0.42, 0.6, { roughnessMap: gr }));
+  m.set('csfDark', std(0x50555a, 0.55, 0.15));
   m.set('benchWood', std(0xffffff, 0.8, 0, { map: slatWoodTex() }));
   m.set('glass', new THREE.MeshPhysicalMaterial({ color: 0xd4dfe2, roughness: 0.06, metalness: 0, transparent: true, opacity: 0.2, envMapIntensity: 1.6, side: THREE.DoubleSide, depthWrite: false }));
   const frit = new THREE.MeshStandardMaterial({ color: 0xffffff, map: fritTex(), transparent: true, alphaTest: 0.35, roughness: 0.6, side: THREE.DoubleSide });

@@ -128,7 +128,8 @@ export function acornLantern(p: Parts, H = 4.3): number {
   p.add('acornPole', shaft, 0, 0.62 + (H - 0.9) / 2, 0);
   p.add('acornPole', lathe([[0.06, 0], [0.12, 0.08], [0.14, 0.16], [0.1, 0.22], [0.1, 0.28]], 16), 0, H - 0.28, 0);
   // acorn globe (lit, metal-halide white)
-  p.add('lampMH', lathe([[0.08, 0], [0.16, 0.06], [0.215, 0.2], [0.22, 0.32], [0.18, 0.47], [0.11, 0.58], [0.04, 0.64]], 18), 0, H, 0);
+  // prismatic acrylic globe; most residential acorns still run sodium lamps (warm glow)
+  p.add('lampAcorn', lathe([[0.08, 0], [0.16, 0.06], [0.215, 0.2], [0.22, 0.32], [0.18, 0.47], [0.11, 0.58], [0.04, 0.64]], 18), 0, H, 0);
   // crown + finial
   p.add('acornPole', lathe([[0.07, 0], [0.09, 0.03], [0.06, 0.08], [0.02, 0.2], [0.005, 0.24]], 12), 0, H + 0.6, 0);
   return H + 0.3;

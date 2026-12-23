@@ -281,7 +281,7 @@ export class SignalSystem {
       { px: cp.x - sx * CORNER_SETBACK, pz: cp.z, nx: sx, nz: 0 },
       { px: cp.x, pz: cp.z - sz * CORNER_SETBACK, nx: 0, nz: sz },
     ];
-    this.pools.push({ x: cp.x + dir.x * d, z: cp.z + dir.y * d, dx: dir.x, dz: dir.y, ra: 9, rb: 8, yRoad: cp.y - 0.12, corner: { curbs, yWalk: cp.y }, color: POOL_COLOR[kind], strength: kind === 'led' ? 0.75 : 0.95 });
+    this.pools.push({ x: cp.x + dir.x * d, z: cp.z + dir.y * d, dx: dir.x, dz: dir.y, ra: 9, rb: 8, yRoad: cp.y - 0.12, corner: { curbs, yWalk: cp.y }, color: POOL_COLOR[kind], strength: kind === 'led' ? 0.52 : 0.95 });
   }
 
   /** Cross-street name for traffic travelling `t`. */

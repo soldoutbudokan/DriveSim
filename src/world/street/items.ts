@@ -20,7 +20,7 @@
 
 import * as THREE from 'three';
 import { decalQuad } from './atlas';
-import { adRect, aFrameRect, bikeShareKioskRect, binLabelRect, canadaPostRect, greenPPanelRect, mapStripRect, pubBoxRect, shelterMapRect, ttcFlagRect } from './decals';
+import { adRect, aFrameRect, bikeShareKioskRect, binLabelRect, canadaPostRect, canadaPostSideRect, greenPPanelRect, mapStripRect, pubBoxRect, shelterMapRect, ttcFlagRect } from './decals';
 import { cobraHead, davitArm, acornLantern, type LampKind } from './lights';
 import { buildPole, poleSpec, woodShaft, radiusAt } from './poles';
 import { Parts, addRod, box, lathe, rbox, ring, tube } from './shapes';
@@ -179,8 +179,9 @@ export function postboxParts(p: Parts): void {
   // pull-down slot handle
   p.add('chrome', rbox(0.34, 0.04, 0.05, 0.012), 0, 1.03, D / 2 + 0.035);
   p.add('ironBlack', box(0.32, 0.015, 0.02), 0, 1.0, D / 2 + 0.005);
-  // front decal (logo, bilingual text, collection plate) 5 mm proud
+  // front decal (logo, bilingual text, collection plate) 5 mm proud; logo + wordmark on both sides
   p.add('decalGloss', decalQuad(W - 0.06, 0.88, canadaPostRect()), 0, 0.58, D / 2 + 0.005);
+  for (const sx of [-1, 1]) p.add('decalGloss', decalQuad(D - 0.08, 0.36, canadaPostSideRect()), sx * (W / 2 + 0.005), 0.74, 0, (sx * Math.PI) / 2);
 }
 
 /* ------------------------------------------------------------------ */
@@ -206,10 +207,12 @@ export function binParts(p: Parts, streams: 2 | 3, silver: boolean): void {
   const cw = W / streams;
   kinds.forEach((k, i) => {
     const x = -W / 2 + cw * (i + 0.5);
-    // dark opening behind the hinged flap + pictogram plate below
-    p.add('rubber', box(cw * 0.7, 0.2, 0.02), x, H - 0.24, D / 2 + 0.003);
-    p.add('csfDark', box(cw * 0.74, 0.03, 0.05), x, H - 0.13, D / 2 + 0.012, 0, -0.35);
-    p.add('decal', decalQuad(cw * 0.6, cw * 0.45, binLabelRect(k)), x, H - 0.48, D / 2 + 0.004);
+    // wide dark opening (WR5: ~0.36 m) in a silver frame, hinged hood above, pictogram plate below
+    const ow = Math.min(0.34, cw * 0.78);
+    p.add('csf', box(ow + 0.05, 0.27, 0.014), x, H - 0.25, D / 2 + 0.004);
+    p.add('rubber', box(ow, 0.21, 0.02), x, H - 0.25, D / 2 + 0.006);
+    p.add('csf', box(ow + 0.06, 0.035, 0.06), x, H - 0.105, D / 2 + 0.02, 0, -0.35);
+    p.add('decal', decalQuad(cw * 0.6, cw * 0.45, binLabelRect(k)), x, H - 0.53, D / 2 + 0.004);
     // service door seams
     p.add('csfDark', box(0.01, 0.55, 0.008), x + cw / 2, 0.38, D / 2 + 0.002);
   });

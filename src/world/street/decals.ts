@@ -102,6 +102,37 @@ export function canadaPostRect(): AtlasRect {
   }, '#d3241b');
 }
 
+/** Canada Post box side panel: the white logo above the bilingual wordmark. */
+export function canadaPostSideRect(): AtlasRect {
+  return decalAtlas().get('cpostSide', 192, 176, (g, w, h) => {
+    g.fillStyle = '#d3241b';
+    g.fillRect(0, 0, w, h);
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillStyle = '#f4f4f0';
+    const lx = w * 0.5;
+    const ly = h * 0.34;
+    g.beginPath();
+    g.moveTo(lx - w * 0.24, ly - h * 0.08);
+    g.lineTo(lx + w * 0.02, ly - h * 0.16);
+    g.lineTo(lx + w * 0.24, ly - h * 0.08);
+    g.lineTo(lx + w * 0.24, ly + h * 0.1);
+    g.lineTo(lx - w * 0.24, ly + h * 0.1);
+    g.closePath();
+    g.fill();
+    g.beginPath();
+    g.moveTo(lx - w * 0.24, ly - h * 0.08);
+    g.lineTo(lx, ly + h * 0.03);
+    g.lineTo(lx + w * 0.24, ly - h * 0.08);
+    g.lineWidth = 6;
+    g.strokeStyle = '#d3241b';
+    g.stroke();
+    g.font = `700 ${w * 0.13}px ${SANS}`;
+    g.fillText('POSTES CANADA', w / 2, h * 0.66);
+    g.fillText('POST', w / 2, h * 0.82);
+  }, '#d3241b');
+}
+
 /** Green P pay-by-plate machine front panel: screen, keypad, tap pad, logo. */
 export function greenPPanelRect(): AtlasRect {
   return decalAtlas().get('greenp', 128, 320, (g, w, h) => {

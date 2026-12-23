@@ -173,7 +173,8 @@ export class Furniture {
       yRoad: tall ? y + 0.03 : yBase - 0.12,
       curb: tall ? undefined : { px: x + fx * curbDist, pz: z + fz * curbDist, nx: -fx, nz: -fz, yWalk: yBase },
       color: POOL_COLOR[kind],
-      strength: kind === 'led' ? 0.8 : 1,
+      // the LED colour carries ~2x the luminance of the sodium orange
+      strength: kind === 'led' ? 0.55 : 1,
     });
     const spec = poleSpec(tall ? 'galv' : 'conc', H);
     this.poles.push({ x, z, y: yBase, kind: tall ? 'galv' : 'conc', H, r: (h) => radiusAt(spec, h) });
@@ -185,7 +186,7 @@ export class Furniture {
     const p = new Parts();
     const lamp = acornPost(p, H);
     this.place(p, x, y, z, this.rng() * Math.PI);
-    this.poolSpecs.push({ x, z, dx: 1, dz: 0, ra: 5.5, rb: 5.5, yRoad: y, color: POOL_COLOR.mh, strength: 0.55 });
+    this.poolSpecs.push({ x, z, dx: 1, dz: 0, ra: 5.5, rb: 5.5, yRoad: y, color: POOL_COLOR.hps, strength: 0.6 });
     void lamp;
     this.collision.addCircle({ x, z, r: 0.2, tag: 'pole' });
   }
@@ -271,7 +272,7 @@ export class Furniture {
   /** WR-series multi-stream litter bin; openings face `heading` (default: random quarter turn). */
   bin(x: number, z: number, y = 0, heading?: number): void {
     const p = new Parts();
-    binParts(p, this.rng() < 0.6 ? 3 : 2, this.rng() < 0.4);
+    binParts(p, this.rng() < 0.6 ? 3 : 2, this.rng() < 0.55);
     this.place(p, x, y, z, heading ?? Math.floor(this.rng() * 4) * (Math.PI / 2));
     this.collision.addCircle({ x, z, r: 0.45, tag: 'furniture' });
   }
