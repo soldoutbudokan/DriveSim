@@ -15,8 +15,10 @@ import { RoadNetwork, type Lane, SIDEWALK_W } from './network';
 import { buildMapDefs, LOT_RECT, MANEUVERS, PARKING_BAYS, PXO, SPAWNS, ZONES, type ZoneDef } from './map';
 import { buildRoadGeometry, type RoadGroup } from './geometry';
 import { junctionPaved } from './road/layout';
+import { ROAD_CANYON_AMBIENT } from './road/surfaces';
 import { SignalSystem, type LightState } from './signals';
 import { buildProps, type PropsResult } from './props';
+import { buildFarCity, type FarCityHandle } from './landmarks';
 
 export interface ManeuverSpot {
   x: number;
@@ -44,6 +46,8 @@ export class CityWorld implements WorldBase {
   readonly props: PropsResult;
   readonly pxo: PxoState;
   private roads: RoadGroup;
+  /** Lake, islands, CN Tower, skyline, backdrop city and 401 dressing. */
+  private far: FarCityHandle;
   readonly zones: ZoneDef[] = ZONES;
 
   constructor() {
@@ -59,6 +63,8 @@ export class CityWorld implements WorldBase {
     const t3 = performance.now();
     this.props = buildProps(this.net, this.collision);
     this.group.add(this.props.group);
+    this.far = buildFarCity(this.net);
+    this.group.add(this.far.group);
     const t4 = performance.now();
     console.info(`DriveSim world built in ${Math.round(t4 - t0)} ms (network ${Math.round(t1 - t0)}, roads ${Math.round(t2 - t1)}, signals ${Math.round(t3 - t2)}, props ${Math.round(t4 - t3)})`);
 
@@ -161,11 +167,22 @@ export class CityWorld implements WorldBase {
 
   setNight(f: number): void {
     this.props.setNight(f);
+    this.far.setNight(f);
+  }
+
+  /**
+   * With the street reflection probe the environment already contains the
+   * facades, so the roads' sky-only canyon correction is mostly not needed.
+   */
+  setCityProbe(active: boolean): void {
+    ROAD_CANYON_AMBIENT.value = active ? 0.12 : 0.45;
   }
 
   /** Rain sheen on asphalt / paint (0..1). */
   setWetness(f: number): void {
     this.roads.setWetness?.(f);
+    // rain means overcast: the lake goes from slate blue to steel grey
+    this.far.setOvercast(f);
   }
 
   /** Snow cover on grass, salt/slush on the roads (0..1). */

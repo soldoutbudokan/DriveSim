@@ -291,6 +291,8 @@ export interface DressNetworkOpts {
   bikeShareEdges?: Set<string>;
   /** Main-street sides with shop frontage (A-frames); default every 'city' side. */
   retail?: (edge: EdgeRT, side: 1 | -1) => boolean;
+  /** Whether a block face gets its own streetlights (default true; e.g. false where the streetcar poles carry them). */
+  lights?(edge: EdgeRT, side: 1 | -1): boolean;
 }
 
 /**
@@ -324,7 +326,7 @@ export function dressNetwork(net: RoadNetwork, furn: Furniture, rng: () => numbe
         s1,
         kind: k === 'city' ? 'main' : 'residential',
         rng,
-        lights: hydro !== side,
+        lights: hydro !== side && (opts.lights?.(edge, side) ?? true),
         retail: k === 'city' ? (opts.retail?.(edge, side) ?? true) : false,
         bikeShare: side === 1 && !!opts.bikeShareEdges?.has(edge.def.id),
       });

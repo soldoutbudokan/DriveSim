@@ -15,12 +15,14 @@ import { mulberry32, polylineAt, nearestOnPolyline, type V2 } from '../core/math
 import type { CollisionWorld, CircleCollider } from '../physics/collision';
 import { buildCar, type BuiltCar } from '../vehicle/carFactory';
 import { LANE_W, RoadNetwork, SIDEWALK_W, type EdgeRT } from './network';
-import { PARKING_BAYS, LOT_RECT, ZONES, STREETCAR_STOPS } from './map';
+import { PARKING_BAYS, LOT_RECT, ZONES, STREETCAR_STOPS, STREETCAR_ROUTE } from './map';
+import { buildStreetcarOverhead, streetcarStopFlags } from './overhead';
 import { streetBladeTexture, type SignKind } from './textures';
 import { addDriveTest, addIndustrial, addMidrise, addSchool, addTower, buildHouses, buildingNight, finishBuildings, houseVariant, newBuildingContext, type HousePlacement } from './buildings';
 import { buildCity, PLAN } from './city/layout';
 import { cityNight } from './city/cityMaterial';
-import { buildGround, buildHedges, buildTrees, type HedgeSpot, type TreeSpot } from './vegetation';
+import { buildGround, buildHedges, buildTrees, streetTreeSpots, type HedgeSpot, type TreeSpot } from './vegetation';
+import { dressNetwork, placeStreetNameSigns } from './street/dressing';
 import { Furniture, furnitureNight, type FurnitureResult } from './furniture';
 
 export interface Cone {
@@ -80,9 +82,7 @@ export function buildProps(net: RoadNetwork, collision: CollisionWorld, seed = 2
   /* ---------------- ground, water, landmark ---------------- */
   const groundMat = buildGround(group);
   const furn = new Furniture(collision, rng);
-  furn.lake(group);
-  furn.cnTower(group);
-  furn.skyline(group, rng);
+  // the lake, CN Tower and the far city come from landmarks.ts (World.far)
 
   mark('ground+lake');
   /* ---------------- blocks ---------------- */
@@ -116,7 +116,7 @@ export function buildProps(net: RoadNetwork, collision: CollisionWorld, seed = 2
   });
   group.add(city.group);
   for (const h of city.houses) houses.push({ x: h.x, z: h.z, heading: h.heading, variant: h.variant });
-  for (const t of city.yardTrees) treeSpots.push({ x: t.x, z: t.z, scale: 0.9 + rng() * 0.5 });
+  for (const t of city.yardTrees) treeSpots.push({ x: t.x, z: t.z, context: 'backyard', scale: 0.9 + rng() * 0.5 });
   const colEdgeIdx = (x: number): number => colEdges.indexOf(x);
   const rowEdgeIdx = (z: number): number => rowEdges.indexOf(z);
 
@@ -141,7 +141,7 @@ export function buildProps(net: RoadNetwork, collision: CollisionWorld, seed = 2
         addTower(bctx, x, z, w, d, h, towerIdx++);
       }
       // plaza trees between towers
-      for (let i = 0; i < 10; i++) treeSpots.push({ x: x0 + rng() * bw, z: z0 + rng() * bd, kind: 'maple', scale: 0.7 });
+      for (let i = 0; i < 10; i++) treeSpots.push({ x: x0 + rng() * bw, z: z0 + rng() * bd, context: 'downtown', scale: 0.7 });
     } else if (b.style === 'midrise') {
       // a row along the north and south streets, storefronts facing the street
       for (const [zEdge, facing] of [[b.z0, 0], [b.z1, 1]] as Array<[number, number]>) {
@@ -158,7 +158,7 @@ export function buildProps(net: RoadNetwork, collision: CollisionWorld, seed = 2
           x += w + 1.5 + rng() * 3;
         }
       }
-      for (let i = 0; i < 6; i++) treeSpots.push({ x: x0 + rng() * bw, z: (z0 + z1) / 2 + (rng() - 0.5) * 20, scale: 0.8 });
+      for (let i = 0; i < 6; i++) treeSpots.push({ x: x0 + rng() * bw, z: (z0 + z1) / 2 + (rng() - 0.5) * 20, context: 'park', scale: 0.8 });
     } else if (b.style === 'house') {
       for (const [zEdge, heading] of [[b.z0, Math.PI], [b.z1, 0]] as Array<[number, number]>) {
         const half = streetHalf((b.x0 + b.x1) / 2, zEdge);
@@ -177,15 +177,15 @@ export function buildProps(net: RoadNetwork, collision: CollisionWorld, seed = 2
           const sign = heading === Math.PI ? 1 : -1;
           if (rng() < 0.55) hedges.push({ x: cx + (rng() < 0.5 ? -hv.width * 0.25 : hv.width * 0.25), z: lotLine + sign * 0.8, heading: 0, length: hv.width * 0.42 });
           if (rng() < 0.6) bushes.push({ x: cx - hv.width * 0.42, z: lotLine + sign * (setback - 1.2), s: 0.7 + rng() * 0.5 });
-          if (rng() < 0.75) treeSpots.push({ x: cx + (rng() - 0.5) * 3, z: lotLine - sign * 1.6, kind: rng() < 0.6 ? 'maple' : 'oak', scale: 0.8 + rng() * 0.4 });
+          if (rng() < 0.75) treeSpots.push({ x: cx + (rng() - 0.5) * 3, z: lotLine - sign * 1.6, context: rng() < 0.6 ? 'residential' : 'residential', scale: 0.8 + rng() * 0.4 });
           // backyard tree
-          if (rng() < 0.6) treeSpots.push({ x: cx + (rng() - 0.5) * hv.width * 0.6, z: cz + sign * (hv.depth / 2 + 4 + rng() * 5) });
+          if (rng() < 0.6) treeSpots.push({ x: cx + (rng() - 0.5) * hv.width * 0.6, z: cz + sign * (hv.depth / 2 + 4 + rng() * 5), context: 'backyard' });
           x += hv.width + 1.2 + rng() * 1.5;
         }
       }
     } else if (b.style === 'park' || b.style === 'school') {
       const n = Math.floor((bw * bd) / 520);
-      for (let i = 0; i < n; i++) treeSpots.push({ x: x0 + rng() * bw, z: z0 + rng() * bd, scale: 0.9 + rng() * 0.6 });
+      for (let i = 0; i < n; i++) treeSpots.push({ x: x0 + rng() * bw, z: z0 + rng() * bd, context: 'park', scale: 0.9 + rng() * 0.6 });
       if (b.style === 'park') {
         // park paths in a cross, benches and bins at the centre
         const cx = (x0 + x1) / 2;
@@ -210,26 +210,21 @@ export function buildProps(net: RoadNetwork, collision: CollisionWorld, seed = 2
   mark('buildings-merge');
 
   /* ---------------- vegetation ---------------- */
-  for (let i = 0; i < 140; i++) treeSpots.push({ x: -960 + rng() * 1920, z: -760 + rng() * 80, kind: rng() < 0.45 ? 'spruce' : 'oak', scale: 1 + rng() * 0.6 });
-  for (let i = 0; i < 50; i++) treeSpots.push({ x: -960 + rng() * 300, z: 300 + rng() * 340, scale: 1 + rng() * 0.5 });
-  for (let i = 0; i < 50; i++) treeSpots.push({ x: 760 + rng() * 220, z: -300 + rng() * 900, scale: 1 + rng() * 0.5 });
+  for (let i = 0; i < 140; i++) treeSpots.push({ x: -960 + rng() * 1920, z: -760 + rng() * 80, ...(rng() < 0.45 ? { kind: 'spruce' as const } : { context: 'park' as const }), scale: 1 + rng() * 0.6 });
+  for (let i = 0; i < 50; i++) treeSpots.push({ x: -960 + rng() * 300, z: 300 + rng() * 340, context: 'park', scale: 1 + rng() * 0.5 });
+  for (let i = 0; i < 50; i++) treeSpots.push({ x: 760 + rng() * 220, z: -300 + rng() * 900, context: 'park', scale: 1 + rng() * 0.5 });
   for (let i = 0; i < 40; i++) treeSpots.push({ x: -800 + rng() * 1600, z: -560 + rng() * 40, kind: 'spruce', scale: 0.8 + rng() * 0.4 });
-  // boulevard trees on the main streets (outside the sidewalk)
-  for (const edge of net.edges.values()) {
-    const k = edge.def.kind;
-    if (k !== 'city' && k !== 'residential') continue;
-    const step = k === 'city' ? 22 : 16;
-    for (let s = 14; s < edge.len - 14; s += step) {
-      const smp = polylineAt(edge.center, s);
-      for (const side of [1, -1]) {
-        if (rng() < 0.35) continue;
-        const off = side * ((side > 0 ? edge.halfL : edge.halfR) + SIDEWALK_W + 1.4);
-        treeSpots.push({ x: smp.point.x + smp.dir.z * off, z: smp.point.z - smp.dir.x * off, kind: rng() < 0.7 ? 'maple' : 'oak', scale: 0.75 + rng() * 0.35 });
-      }
-    }
-  }
+  // streetscape: dressed block faces (lights, tree pits, post-and-rings, bins,
+  // hydrants, pay machines, A-frames). Queen's lights hang on the streetcar
+  // poles (overhead.ts), so its block faces get none of their own.
+  const retailStreet = /Queen|Dundas|Spadina|Bathurst/;
+  const dressed = dressNetwork(net, furn, rng, {
+    lights: (edge) => !STREETCAR_ROUTE.includes(edge.def.id),
+    retail: (edge) => retailStreet.test(edge.def.name),
+    bikeShareEdges: new Set(['qn3', 'spa2', 'uni2']),
+  });
   const rb = furn.roundaboutIsland(600, -150, 13);
-  for (const s of rb) treeSpots.push({ x: s.x, z: s.z, kind: 'maple', scale: s.scale });
+  for (const s of rb) treeSpots.push({ x: s.x, z: s.z, context: 'residential', scale: s.scale });
   bushes.push({ x: 600, z: -150, s: 1.6 });
   // cull trees that landed on pavement
   const inFootprint = (x: number, z: number): boolean => {
@@ -258,7 +253,9 @@ export function buildProps(net: RoadNetwork, collision: CollisionWorld, seed = 2
     if (t.x > LOT_RECT.x0 - 4 && t.x < LOT_RECT.x1 + 4 && t.z > LOT_RECT.z0 - 4 && t.z < LOT_RECT.z1 + 4) return false;
     return true;
   });
-  buildTrees(clear, group, collision, rng);
+  // pit trees sit in the furnishing zone, so they bypass the sidewalk filter
+  const pitTrees = streetTreeSpots(net, dressed.treePits.filter((t) => !inFootprint(t.x, t.z)));
+  buildTrees([...clear, ...pitTrees], group, collision, rng);
   buildHedges(hedges, bushes, group);
   mark('vegetation');
 
@@ -277,8 +274,9 @@ export function buildProps(net: RoadNetwork, collision: CollisionWorld, seed = 2
 
   for (const edge of net.edges.values()) {
     const k = edge.def.kind;
-    if (k === 'city' || k === 'highway' || k === 'ramp') {
-      // cobra-head streetlights, alternating sides; taller on the highway
+    if ((k === 'highway' && edge.def.lanesF < 3) || k === 'ramp') {
+      // cobra-head streetlights on the loops and ramps (city streets are lit by
+      // dressNetwork, the 401 mainline by the Tall Wall davits in highway.ts)
       const step = k === 'highway' ? 60 : k === 'ramp' ? 45 : 36;
       for (let s = step / 2; s < edge.len - 8; s += step) {
         const side: 1 | -1 = Math.floor(s / step) % 2 === 0 ? 1 : -1;
@@ -297,43 +295,8 @@ export function buildProps(net: RoadNetwork, collision: CollisionWorld, seed = 2
         prev = pts;
       }
     }
-    if (edge.def.streetcar) {
-      // catenary: paired poles + span wire + two contact wires along the tracks
-      const H = 5.6;
-      let prevL: V2 | null = null;
-      let prevR: V2 | null = null;
-      for (let s = 12; s < edge.len - 8; s += 30) {
-        const a = sidePoint(edge, s, 1, SIDEWALK_W - 0.7);
-        const c = sidePoint(edge, s, -1, SIDEWALK_W - 0.7);
-        for (const p of [a, c]) furn.batch.add('poleDark', new THREE.CylinderGeometry(0.09, 0.12, 7.2, 8), p.x, p.y + 3.6, p.z);
-        furn.wires([new THREE.Vector3(a.x, a.y + H + 0.9, a.z)], [new THREE.Vector3(c.x, c.y + H + 0.9, c.z)], 0.35);
-        const smp = polylineAt(edge.center, s);
-        const L: V2 = { x: smp.point.x + smp.dir.z * (LANE_W.city * 0.5), z: smp.point.z - smp.dir.x * (LANE_W.city * 0.5) };
-        const R: V2 = { x: smp.point.x - smp.dir.z * (LANE_W.city * 0.5), z: smp.point.z + smp.dir.x * (LANE_W.city * 0.5) };
-        for (const [p, q] of [[L, prevL], [R, prevR]] as Array<[V2, V2 | null]>) {
-          if (q) furn.lines.push(new THREE.Vector3(q.x, H, q.z), new THREE.Vector3(p.x, H, p.z));
-        }
-        // hangers from the span down to each contact wire
-        for (const p of [L, R]) furn.lines.push(new THREE.Vector3(p.x, H + 0.55, p.z), new THREE.Vector3(p.x, H, p.z));
-        prevL = L;
-        prevR = R;
-      }
-    }
     if (k === 'city' || k === 'residential') {
-      // hydrants, bins, benches, manholes
-      for (let s = 30 + rng() * 20; s < edge.len - 20; s += 70 + rng() * 40) {
-        const side: 1 | -1 = rng() < 0.5 ? 1 : -1;
-        const p = sidePoint(edge, s, side, 0.7);
-        furn.hydrant(p.x, p.z, p.y + 0.12);
-      }
-      if (k === 'city') {
-        for (let s = 50 + rng() * 30; s < edge.len - 30; s += 90 + rng() * 50) {
-          const side: 1 | -1 = rng() < 0.5 ? 1 : -1;
-          const p = sidePoint(edge, s, side, SIDEWALK_W - 0.6);
-          furn.bench(p.x, p.z, p.heading + (side > 0 ? -1 : 1) * Math.PI * 0.5, p.y + 0.12);
-          furn.bin(p.x + p.dir.x * 1.6, p.z + p.dir.z * 1.6, p.y + 0.12);
-        }
-      }
+      // (hydrants, bins and benches come from dressNetwork)
       // manholes now belong to the road surface (road/pavement.ts); the loop only keeps
       // the rng stream (and so every later prop position) unchanged
       for (let s = 25 + rng() * 40; s < edge.len - 20; s += 55 + rng() * 40) {
@@ -343,7 +306,8 @@ export function buildProps(net: RoadNetwork, collision: CollisionWorld, seed = 2
     if (k === 'highway') {
       // guardrails on both shoulders, plus the median barrier side
       const sampleAt = (s: number) => polylineAt(edge.center, s);
-      furn.guardrail(edge.center, edge.halfL + 0.4, 4, edge.len - 4, (s) => edge.elev(s), sampleAt);
+      // the mainline's median (left) side is the Ontario Tall Wall (highway.ts)
+      if (edge.def.lanesF < 3) furn.guardrail(edge.center, edge.halfL + 0.4, 4, edge.len - 4, (s) => edge.elev(s), sampleAt);
       furn.guardrail(edge.center, -(edge.halfR + 0.4), 4, edge.len - 4, (s) => edge.elev(s), sampleAt);
     }
     if (k === 'ramp') {
@@ -357,16 +321,12 @@ export function buildProps(net: RoadNetwork, collision: CollisionWorld, seed = 2
   furn.highMast(-310, -430);
   furn.highMast(480, -400);
 
-  // corner furniture: postboxes + bins at signalized corners (curb ramps and their
-  // cast-iron tactile plates are part of the road geometry, road/walks.ts)
+  // corner furniture: a Canada Post box at about half the signalized corners
+  // (curb ramps and cast-iron tactile plates are part of road/walks.ts)
   for (const node of net.nodes.values()) {
-    const c = node.def.control;
-    if ((c === 'signal' || c === 'stop-all') && !node.def.noCrosswalk) {
-      if (c === 'signal' && rng() < 0.6) {
-        const r = node.radius + SIDEWALK_W;
-        furn.postbox(node.def.x + r, node.def.z - r, Math.PI / 2, 0.12);
-        furn.bin(node.def.x - r, node.def.z + r, 0.12);
-      }
+    if (node.def.control === 'signal' && !node.def.noCrosswalk && rng() < 0.5) {
+      const r = node.radius + SIDEWALK_W - 0.9;
+      furn.postbox(node.def.x + r + 1.2, node.def.z - r, Math.PI / 2, 0.14);
     }
   }
 
@@ -426,19 +386,8 @@ export function buildProps(net: RoadNetwork, collision: CollisionWorld, seed = 2
   furn.signPost(-594, 368, 0, 0, 'deadEnd', '', 0.55);
   furn.signPost(-600, -392, 0, Math.PI, 'driveTest', '', 1.2, 2.8);
 
-  // street name blades at signalized corners
-  for (const node of net.nodes.values()) {
-    if (node.def.control !== 'signal') continue;
-    const names = new Set<string>();
-    for (const e of node.edges) names.add(e.def.name);
-    const arr = [...names].slice(0, 2);
-    arr.forEach((name, i) => {
-      const blade = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 0.32), new THREE.MeshStandardMaterial({ map: streetBladeTexture(name), roughness: 0.5, side: THREE.DoubleSide }));
-      blade.position.set(node.def.x - node.radius - 1.2, 3.5 - i * 0.36, node.def.z - node.radius - 1.2);
-      blade.rotation.y = i === 0 ? Math.PI / 2 : 0;
-      group.add(blade);
-    });
-  }
+  // street name blades at corners (banded to signal / light poles)
+  placeStreetNameSigns(net, furn);
 
   /* ---------------- construction zone ---------------- */
   const kg5 = net.edges.get('kg5');
@@ -519,12 +468,18 @@ export function buildProps(net: RoadNetwork, collision: CollisionWorld, seed = 2
       const s = dir === 1 ? stop.s : edge.len - stop.s;
       const p = sidePoint(edge, s, dir === 1 ? -1 : 1, 1.2);
       const facing = dir === 1 ? p.heading + Math.PI : p.heading;
-      furn.signPost(p.x, p.z, 0, facing, 'streetcarStop', '', 0.46);
+      void facing;
+      // on narrow streetcar streets most stops are just the pole flag; about
+      // a third have an Astral shelter
+      if (rng() > 0.35) continue;
       const sh = sidePoint(edge, s - dir * 6, dir === 1 ? -1 : 1, SIDEWALK_W - 1.0);
       furn.shelter(sh.x, sh.z, p.heading + (dir === 1 ? 0 : Math.PI), 0.12);
     }
   }
 
+  const overhead = buildStreetcarOverhead(net, STREETCAR_ROUTE, rng, { stopFlags: streetcarStopFlags(), collision, streetlights: 'both' });
+  group.add(overhead.group);
+  for (const l of overhead.lamps) furn.pools.push({ x: l.x, y: l.groundY + 0.03, z: l.z, r: 9 });
   mark('furniture-place');
   const furnRes: FurnitureResult = furn.finish(group);
   mark('furniture-merge');
@@ -534,6 +489,7 @@ export function buildProps(net: RoadNetwork, collision: CollisionWorld, seed = 2
     buildingNight(f);
     cityNight(f);
     furnitureNight(furnRes, f);
+    overhead.setNight(f);
     void buildings;
   };
 

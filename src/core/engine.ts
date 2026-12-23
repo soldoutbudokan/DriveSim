@@ -45,6 +45,8 @@ export interface WorldBase {
   onPropHit?(ref: unknown): void;
   /** Night factor 0..1 for emissives (streetlights, windows). */
   setNight?(f: number): void;
+  /** Whether scene.environment is the street-level reflection probe (else sky only). */
+  setCityProbe?(active: boolean): void;
   /** Rain sheen 0..1 on the road surfaces. */
   setWetness?(f: number): void;
   /** Snow cover 0..1. */
@@ -110,6 +112,7 @@ export class Engine {
   /** Street-level reflection capture for scene.environment (medium/high tiers). */
   probe: CityProbe | null = null;
   private probeSize = 0;
+  private probeWasOn: boolean | null = null;
   /** Scene exposure (both the post grade and the direct path). */
   exposure = 1.0;
   toneMap: ToneMap = 'aces';
@@ -559,6 +562,11 @@ export class Engine {
         ? this.probe.update(this.renderer, this.scene, dt, v.x, v.y, v.z, this.sky.sunDir.y, (e) => this.skyDome.useEnvMaterial(e), this.playerVisual ? [this.playerVisual.root] : []) ?? skyEnv
         : skyEnv;
       if (env && env !== this.scene.environment) this.scene.environment = env;
+      const probeOn = !!this.probe?.texture;
+      if (probeOn !== this.probeWasOn) {
+        this.world.setCityProbe?.(probeOn);
+        this.probeWasOn = probeOn;
+      }
       this.scene.environmentIntensity = 1.0;
       this.world.setNight?.(this.sky.nightFactor);
       this.world.setWetness?.(this.weather.wetness);

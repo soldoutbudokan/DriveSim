@@ -221,19 +221,6 @@ export function buildGround(group: THREE.Group, opts: GroundOpts = {}): THREE.Me
   plane.position.set(0, -0.05, -60);
   plane.receiveShadow = true;
   group.add(plane);
-  // far backdrop: rolling hills beyond the district
-  const hillMat = new THREE.MeshStandardMaterial({ color: 0x5f7a4c, roughness: 1 });
-  const rng = mulberry32(5);
-  for (let i = 0; i < 26; i++) {
-    const a = (i / 26) * Math.PI * 2;
-    const r = 1450 + rng() * 250;
-    if (Math.sin(a) > 0.35) continue; // leave the lake side open
-    const hill = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), hillMat);
-    const sx = 260 + rng() * 260;
-    hill.scale.set(sx, 40 + rng() * 70, 200 + rng() * 120);
-    hill.position.set(Math.cos(a) * r, -10, -60 + Math.sin(a) * r);
-    hill.rotation.y = rng() * Math.PI;
-    group.add(hill);
-  }
+  // (the far city, lake and islands beyond the district come from landmarks.ts)
   return mat;
 }
