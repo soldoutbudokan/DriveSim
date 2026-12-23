@@ -162,7 +162,8 @@ const LEAF_MAP = /* glsl */ `
   // cards seen edge-on would smear into streaks: erode them away instead
   vec3 fn = normalize( cross( dFdx( vViewPosition ), dFdy( vViewPosition ) ) );
   float facing = abs( dot( fn, normalize( vViewPosition ) ) );
-  diffuseColor.a *= la * mix( 0.45, 1.0, smoothstep( 0.06, 0.4, facing ) );
+  // (eroding scales alpha, so leaf edges thin first and the card vanishes edge-on)
+  diffuseColor.a *= la * mix( 0.2, 1.0, smoothstep( 0.1, 0.45, facing ) );
   vegTrans = 1.0 - twig;
 }
 `;
@@ -182,9 +183,9 @@ const LEAF_NORMAL = /* glsl */ `
 
 const LEAF_FUNCS = /* glsl */ `
 void vegTranslucency( const in IncidentLight dl, const in vec3 n, const in vec3 v, const in vec3 albedo, inout ReflectedLight rl ) {
-  float back = pow( saturate( dot( v, - dl.direction ) ), 4.0 );
+  float back = pow( saturate( dot( v, - dl.direction ) ), 3.0 );
   float wrap = saturate( - dot( n, dl.direction ) * 0.6 + 0.45 );
-  rl.directDiffuse += dl.color * albedo * uTransmit * uTransAmt * ( back * 1.6 + 0.22 ) * wrap * vegTrans * ( 0.4 + 0.6 * vVegLeaf.w );
+  rl.directDiffuse += dl.color * albedo * uTransmit * uTransAmt * ( back * 1.8 + 0.28 ) * wrap * vegTrans * ( 0.4 + 0.6 * vVegLeaf.w );
 }
 `;
 
