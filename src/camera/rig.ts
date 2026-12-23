@@ -50,7 +50,7 @@ export class CameraRig {
   private viewOffset = false;
 
   constructor(aspect: number) {
-    this.camera = new THREE.PerspectiveCamera(62, aspect, 0.1, 2400);
+    this.camera = new THREE.PerspectiveCamera(62, aspect, 0.1, 6000);
     this.camera.position.copy(this.pos);
   }
 
