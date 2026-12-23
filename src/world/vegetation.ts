@@ -16,8 +16,8 @@ import * as THREE from 'three';
 import { mulberry32, nearestOnPolyline } from '../core/math';
 import type { CollisionWorld } from '../physics/collision';
 import type { EdgeKind, RoadNetwork } from './network';
-import { canvas, tex } from './materials';
 import { lawnMaterial, type GroundMode } from './veg/lawn';
+import { buildHedgeMeshes, type BushSpot, type HedgeSpot } from './veg/hedge';
 import { TreeField } from './veg/field';
 import { matureHeight, pickAutumn, pickHeight, pickSpecies, SIZE_CLASSES, sizeClassFor, SPECIES, type SpeciesId, type TreeContext } from './veg/species';
 
@@ -181,61 +181,14 @@ export function buildFarTrees(spots: TreeSpot[], group: THREE.Group, seed = 99):
 /* hedges + bushes                                                     */
 /* ------------------------------------------------------------------ */
 
-let hedgeTex: THREE.CanvasTexture | null = null;
-function hedgeTexture(): THREE.CanvasTexture {
-  if (hedgeTex) return hedgeTex;
-  const [c, g] = canvas(256, 256);
-  g.fillStyle = '#243f1c';
-  g.fillRect(0, 0, 256, 256);
-  const rng = mulberry32(77);
-  for (let i = 0; i < 1400; i++) {
-    const k = rng();
-    g.fillStyle = `rgb(${40 + k * 50},${80 + k * 70},${28 + k * 22})`;
-    g.save();
-    g.translate(rng() * 256, rng() * 256);
-    g.rotate(rng() * Math.PI);
-    g.beginPath();
-    g.ellipse(0, 0, 5 + rng() * 5, 3 + rng() * 3, 0, 0, Math.PI * 2);
-    g.fill();
-    g.restore();
-  }
-  hedgeTex = tex(c);
-  return hedgeTex;
-}
+export type { HedgeSpot, BushSpot } from './veg/hedge';
 
-export interface HedgeSpot {
-  x: number;
-  z: number;
-  heading: number;
-  length: number;
-}
-
-export function buildHedges(hedges: HedgeSpot[], bushes: Array<{ x: number; z: number; s: number }>, group: THREE.Group): void {
-  const mat = new THREE.MeshStandardMaterial({ map: hedgeTexture(), roughness: 0.95 });
-  mat.map!.repeat.set(1, 1);
-  if (hedges.length) {
-    const geo = new THREE.BoxGeometry(1, 1, 1, 1, 1, 1);
-    const inst = new THREE.InstancedMesh(geo, mat, hedges.length);
-    const m4 = new THREE.Matrix4();
-    hedges.forEach((h, i) => {
-      m4.makeRotationY(h.heading).scale(new THREE.Vector3(h.length, 0.9, 0.7)).setPosition(h.x, 0.45, h.z);
-      inst.setMatrixAt(i, m4);
-    });
-    inst.castShadow = true;
-    inst.receiveShadow = true;
-    group.add(inst);
-  }
-  if (bushes.length) {
-    const geo = new THREE.IcosahedronGeometry(1, 1);
-    const inst = new THREE.InstancedMesh(geo, mat, bushes.length);
-    const m4 = new THREE.Matrix4();
-    bushes.forEach((b, i) => {
-      m4.makeScale(b.s, b.s * 0.75, b.s).setPosition(b.x, b.s * 0.55, b.z);
-      inst.setMatrixAt(i, m4);
-    });
-    inst.castShadow = true;
-    group.add(inst);
-  }
+/**
+ * Front-yard hedges (sheared white cedar / yew) and shrubs (yew, boxwood,
+ * cedar, the odd red burning bush), merged per material into cells.
+ */
+export function buildHedges(hedges: HedgeSpot[], bushes: BushSpot[], group: THREE.Group): void {
+  buildHedgeMeshes(hedges, bushes, group);
 }
 
 /* ------------------------------------------------------------------ */

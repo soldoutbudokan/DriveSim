@@ -137,13 +137,17 @@ registerPreview('hedges', async ({ group }) => {
   walk(group, -30, 30, 4, 1.8);
   buildHedges(
     [
-      { x: -6, z: 2.4, heading: 0, length: 6 },
-      { x: 4, z: 2.4, heading: 0, length: 4 },
+      { x: -6, z: 2.4, heading: 0, length: 6, height: 1.5 },
+      { x: 4, z: 2.4, heading: 0, length: 4, height: 1.0 },
+      { x: 12, z: 0, heading: Math.PI / 2, length: 5, height: 1.9 },
     ],
     [
       { x: -2, z: -1, s: 0.8 },
       { x: 0, z: -2, s: 1.1 },
       { x: 9, z: -1, s: 0.7 },
+      { x: 2, z: -0.5, s: 0.5 },
+      { x: -9, z: -1.5, s: 0.9 },
+      { x: 6.5, z: -2.5, s: 0.6 },
     ],
     group,
   );

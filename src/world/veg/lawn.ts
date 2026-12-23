@@ -252,11 +252,11 @@ const FRAG_MAP = /* glsl */ `
   lawnFar = smoothstep( 25.0, 140.0, dist );
   g = mix( g, uLawnMean, lawnFar * 0.75 );
   // world-space patches: lusher dark green, drier yellow-green
-  float lush = smoothstep( 0.52, 0.78, nz.r * 0.7 + nz2.b * 0.3 ) * uLawnAmt.x;
+  float lush = smoothstep( 0.5, 0.8, nz.r * 0.8 + nz2.r * 0.2 ) * uLawnAmt.x;
   float dry = smoothstep( 0.55, 0.82, nz.g * 0.75 + nz2.r * 0.25 ) * uLawnAmt.y;
   g = mix( g, g * uLawnLush, lush );
   g = mix( g, mix( g, uLawnDry, 0.4 ), dry );
-  g *= 0.9 + 0.2 * nz2.b;
+  g *= 0.95 + 0.1 * nz2.b;
   // rare worn / bare patches with ragged, blade-broken edges
   float tl = dot( t1.rgb, vec3( 0.3, 0.59, 0.11 ) );
   float worn = smoothstep( 0.0, 0.09, nz.a - ( 0.8 - uLawnAmt.z * 0.3 ) + ( tl - 0.25 ) * 0.25 + ( nz2.b - 0.5 ) * 0.12 );
@@ -304,7 +304,7 @@ export function lawnMaterial(o: LawnOpts = {}): THREE.MeshStandardMaterial {
   const uniforms = {
     uLawnNoise: { value: groundNoise() },
     uLawnMean: { value: s.mean },
-    uLawnLush: { value: new THREE.Vector3(0.74, 0.9, 0.6) },
+    uLawnLush: { value: new THREE.Vector3(0.8, 0.92, 0.68) },
     uLawnDry: { value: new THREE.Color(urban ? 0x8a7f58 : 0x8e8f4c) },
     uLawnDirt: { value: new THREE.Color(0x6f604c) },
     uLawnAmt: { value: new THREE.Vector4(urban ? 0.2 : 0.55, urban ? 0.8 : 0.5, o.wear ?? (urban ? 0.8 : 0.25), urban ? 1 : 0) },
