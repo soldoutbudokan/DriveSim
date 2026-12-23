@@ -271,8 +271,8 @@ const FRAG_MAIN = /* glsl */ `
       vec3 lc = mix(vec3(0.85, 0.9, 1.0), vec3(1.0, 0.72, 0.42), warm) * (0.45 + 0.8 * rnd2);
       // sub-pixel windows: average over coarse patches (lit floors / suites come in
       // clumps), so a distant tower reads as a dark mass with uneven glow, not a lit box
-      float patch = fHash(floor(cell / vec2(5.0, 3.0)) + seed * 7.7 + vFaceSeed * 3.1);
-      vec3 avg = vec3(1.0, 0.8, 0.58) * 0.62 * vLit * (0.15 + 1.7 * patch * patch);
+      float clump = fHash(floor(cell / vec2(5.0, 3.0)) + seed * 7.7 + vFaceSeed * 3.1);
+      vec3 avg = vec3(1.0, 0.8, 0.58) * 0.62 * vLit * (0.15 + 1.7 * clump * clump);
       emit = mix(on * lc, avg, far) * glassM * litable * uNight * 1.4;
     }
     fc = Fac(col, rough, metal, glassM, emit);
