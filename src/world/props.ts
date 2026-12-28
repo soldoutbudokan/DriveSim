@@ -22,6 +22,7 @@ import { addDriveTest, addIndustrial, addMidrise, addSchool, addTower, buildHous
 import { buildCity, PLAN } from './city/layout';
 import { cityNight } from './city/cityMaterial';
 import { buildGround, buildHedges, buildTrees, streetTreeSpots, type HedgeSpot, type TreeSpot } from './vegetation';
+import { type FieldLamp, addFieldLamp, clearLampField, finishLampField, lampFieldNight } from '../render/lampField';
 import { ParkedCars, curbSpots, type ParkedSpot } from './parkedCars';
 import { dressNetwork, placeStreetNameSigns } from './street/dressing';
 import { Furniture, furnitureNight, type FurnitureResult } from './furniture';
@@ -460,17 +461,23 @@ export function buildProps(net: RoadNetwork, collision: CollisionWorld, seed = 2
     }
   }
 
+  const addLamp: FieldLamp[] = [];
   const overhead = buildStreetcarOverhead(net, STREETCAR_ROUTE, rng, { stopFlags: streetcarStopFlags(), collision, streetlights: 'both' });
   group.add(overhead.group);
-  for (const l of overhead.lamps) furn.pools.push({ x: l.x, y: l.groundY + 0.03, z: l.z, r: 9 });
+  for (const l of overhead.lamps) addLamp.push({ x: l.x, z: l.z, h: 8.6, power: 1, warm: rng() < 0.6 ? 1 : 0, reach: 26 });
   mark('furniture-place');
+  clearLampField();
   const furnRes: FurnitureResult = furn.finish(group);
+  for (const l of addLamp) addFieldLamp(l);
+  for (const g of city.shopGlow) addFieldLamp({ x: g.x, z: g.z, h: 2.6, power: g.power, warm: 0.1, reach: 9 });
+  finishLampField();
   mark('furniture-merge');
   console.info(`DriveSim props: ${marks.join(', ')} ms`);
 
   const setNight = (f: number): void => {
     buildingNight(f);
     cityNight(f);
+    lampFieldNight(f);
     furnitureNight(furnRes, f);
     overhead.setNight(f);
     void buildings;

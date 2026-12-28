@@ -88,6 +88,8 @@ export interface CityResult {
   yardTrees: Array<{ x: number; z: number }>;
   /** Cars parked in the strip-plaza lots. */
   lotCars: Array<{ x: number; z: number; heading: number }>;
+  /** Where lit shopfronts spill onto the sidewalk at night. */
+  shopGlow: Array<{ x: number; z: number; power: number }>;
   tris: number;
 }
 
@@ -133,6 +135,7 @@ export function buildCity(collision: CollisionWorld, deps: CityDeps, seed = 77):
   const footprints: CityResult['footprints'] = [];
   const yardTrees: CityResult['yardTrees'] = [];
   const lotCars: CityResult['lotCars'] = [];
+  const shopGlow: CityResult['shopGlow'] = [];
   const addFoot = (f: Frame, s0: number, w: number, depth: number): void => {
     const cx = f.x(s0 + w / 2, -depth / 2);
     const cz = f.z(s0 + w / 2, -depth / 2);
@@ -194,6 +197,10 @@ export function buildCity(collision: CollisionWorld, deps: CityDeps, seed = 77):
       }
       for (const run of runs) {
         if (run.len < 6 || run.kind === 'none') continue;
+        if (run.kind === 'queen' || run.kind === 'china' || run.kind === 'bathurst' || run.kind === 'suburban') {
+          const out = run.kind === 'suburban' ? -22.6 : 1.2;
+          for (let s = 3; s < run.len - 2; s += 6) shopGlow.push({ x: run.frame.x(s, out), z: run.frame.z(s, out), power: 0.18 + 0.4 * (((s * 7919 + Math.floor(run.frame.ox) * 31 + Math.floor(run.frame.oz) * 17) % 97) / 97) });
+        }
         buildRun(b, run, rng, houses, addFoot, lotCars);
       }
       // interior
@@ -212,7 +219,7 @@ export function buildCity(collision: CollisionWorld, deps: CityDeps, seed = 77):
   const mat = cityMaterial();
   b.build(mat, group);
   console.info(`DriveSim city: ${Math.round(b.tris / 1000)}k tris, ${group.children.length} meshes, ${houses.length} houses`);
-  return { group, houses, footprints, yardTrees, lotCars, tris: b.tris };
+  return { group, houses, footprints, yardTrees, lotCars, shopGlow, tris: b.tris };
 }
 
 /* ------------------------------------------------------------------ */

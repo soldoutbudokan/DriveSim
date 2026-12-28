@@ -619,7 +619,7 @@ CitySurf evalCity(vec2 uv, vec2 duvx, vec2 duvy, float fw, out vec2 dh) {
         if (p.y > (fh - slabH) * (1.0 - blind)) inside = vec3(0.6, 0.58, 0.54) * (uInteriorDay * 1.4 + lit * 0.45 * vec3(1.0, 0.8, 0.55));
       }
       // tinted glass absorbs on the way in and out
-      s.emit = inside * tint * 1.6 * (1.0 - F);
+      s.emit = inside * mix(tint * 1.6, vec3(0.75, 0.72, 0.66), 0.75 * uCityNight) * (1.0 - F);
     }
     // slab edges and mullions over the glass, blended by coverage
     vec3 mullC = bs < 0.5 ? vec3(0.45, 0.47, 0.49) : vec3(0.08, 0.09, 0.1);

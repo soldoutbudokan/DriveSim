@@ -29,7 +29,8 @@ import { signAtlasRect, signPlateSize, signTexture, type SignKind } from './text
 import { plate } from './street/atlas';
 import { streetMaterials, streetNight } from './street/streetMats';
 import { Parts, sagPoints, tube, rod } from './street/shapes';
-import { buildPoolMesh, poolMaterial, POOL_COLOR, type LampKind, type Pool } from './street/lights';
+import { addFieldLamp } from '../render/lampField';
+import { POOL_COLOR, type LampKind, type Pool } from './street/lights';
 import { poleSpec, radiusAt, buildPole, type PoleKind } from './street/poles';
 import {
   acornPost,
@@ -634,10 +635,12 @@ export class Furniture {
     this.wireBatch.build(mats, this.group, { shadows: false, receive: false });
     const pools: Pool[] = [...this.poolSpecs];
     for (const p of this.pools) pools.push({ x: p.x, z: p.z, dx: 1, dz: 0, ra: p.r, rb: p.r, yRoad: p.y - 0.03, color: POOL_COLOR.led, strength: 0.7 });
-    const mesh = buildPoolMesh(pools);
-    if (mesh) this.group.add(mesh);
+    for (const p of pools) {
+      const small = p.ra < 8;
+      addFieldLamp({ x: p.x, z: p.z, h: small ? 4.4 : p.ra > 20 ? 14 : 8.6, power: (p.strength ?? 1) * (small ? 0.9 : 1), warm: p.color === POOL_COLOR.hps ? 1 : 0, reach: small ? 15 : Math.max(26, p.ra * 1.6) });
+    }
     parent.add(this.group);
-    return { group: this.group, nightMats, poolMat: poolMaterial() };
+    return { group: this.group, nightMats, poolMat: null };
   }
 }
 

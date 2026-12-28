@@ -108,7 +108,8 @@ void main() {
   sky = mix(sky, vec3(0.80, 0.83, 0.86) * skyLum * 0.62, clamp(uOvercast * 1.4, 0.0, 1.0));
   // the light-polluted night sky
   vec3 night = mix(uNightHorizon, uNightZenith, pow(yc, 0.45));
-  sky += night * uNightSky;
+  // low cloud over a big city glows with its own lamps
+  sky += mix(night, vec3(0.075, 0.056, 0.042) * (1.25 - 0.45 * yc), uOvercast * 0.8) * uNightSky;
 
   float mu = dot(d, uSunDir);
   // --- sun disc: 0.27° radius, limb darkening ---

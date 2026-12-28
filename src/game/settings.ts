@@ -26,7 +26,7 @@ export interface Settings {
 }
 
 export const CAR_COLORS: Array<{ name: string; value: number }> = [
-  { name: 'Lake Blue', value: 0x2f6fce },
+  { name: 'Lake Blue', value: 0x1f4a86 },
   { name: 'Stealth Grey', value: 0x4a5058 },
   { name: 'Cherry Red', value: 0xb8252e },
   { name: 'Forest Green', value: 0x2e5d3f },

@@ -90,7 +90,9 @@ export class TrafficManager implements TrafficContext {
   lod: 'full' | 'far' = 'full';
   /** Target car population scale (settings). */
   density = 1;
-  baseCars = 26;
+  baseCars = 36;
+  /** The first fill may spawn anywhere; later cars arrive out of sight. */
+  private populated = false;
 
   cars: TrafficCar[] = [];
   private visuals = new Map<string, CarVisual>();
@@ -152,7 +154,10 @@ export class TrafficManager implements TrafficContext {
       const s = 12 + Math.random() * (lane.len - 26);
       const smp = polylineAt(lane.poly, s);
       const dp = Math.hypot(smp.point.x - px, smp.point.z - pz);
-      if (dp < 60 || dp > 460) continue;
+      if (dp < 60 || dp > 340) continue;
+      // never materialise in front of the driver
+      const ahead = ((smp.point.x - px) * Math.sin(this.playerUser.heading) + (smp.point.z - pz) * Math.cos(this.playerUser.heading)) / dp;
+      if (ahead > 0.6 && dp < 190 && this.populated) continue;
       const list = this.occ.get(lane.id) ?? [];
       if (list.some((e) => Math.abs(e.s - s) < 18)) continue;
       if (lane.closed && s > lane.closed[0] - 30 && s < lane.closed[1]) continue;
@@ -180,7 +185,7 @@ export class TrafficManager implements TrafficContext {
     for (let i = this.cars.length - 1; i >= 0; i--) {
       const c = this.cars[i];
       const d = Math.hypot(c.user.x - px, c.user.z - pz);
-      if (d > 520 || (this.cars.length > target && d > 420)) {
+      if (d > 400 || (this.cars.length > target && d > 250)) {
         const vis = this.visuals.get(c.user.id);
         if (vis) {
           this.group.remove(vis.root);
@@ -191,6 +196,7 @@ export class TrafficManager implements TrafficContext {
     }
     let budget = 2;
     while (this.cars.length < target && budget-- > 0) this.spawnCar(px, pz);
+    if (this.cars.length >= target) this.populated = true;
   }
 
   /* ---------------- occupancy ---------------- */

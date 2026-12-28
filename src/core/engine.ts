@@ -10,6 +10,7 @@ import type { GameEvents, CameraMode } from './types';
 import { clamp, clamp01, damp, headingForward, type V2 } from './math';
 import { AutoQuality, TIERS, renderPixelRatio, type Tier } from './quality';
 import { cityUniforms } from '../world/city/cityMaterial';
+import { Cockpit, DRIVER_EYE } from '../vehicle/cockpit';
 import { fogUniforms } from '../render/atmoFog';
 import { SunShadows } from '../render/sunShadows';
 import { PostStack, type ToneMap } from '../render/postStack';
@@ -145,6 +146,9 @@ export class Engine {
   private safePose: VehiclePose | null = null;
   private safePoseTimer = 0;
   private mirrorViewT = 0;
+  private cockpit!: Cockpit;
+  private cockpitOn = false;
+  private readonly eye = new THREE.Vector3();
   private rearCam: THREE.PerspectiveCamera;
   private clockPrev = 0;
   private raf = 0;
@@ -317,7 +321,21 @@ export class Engine {
       light.target = target;
       built.root.add(light);
     }
+    this.cockpit?.dispose();
+    this.cockpit = new Cockpit(color);
+    built.chassis.add(this.cockpit.group);
+    this.cockpitOn = false;
     this.scene.add(built.root);
+  }
+
+  /** Swap between the exterior dressing and the driver's-seat interior. */
+  private setCockpitView(on: boolean): void {
+    if (on === this.cockpitOn) return;
+    this.cockpitOn = on;
+    this.cockpit.group.visible = on;
+    this.playerVisual.root.traverse((o) => {
+      if (o.name === 'cabin-hidden') o.visible = !on;
+    });
   }
 
   /** Weather-aware ground query passed to vehicle physics. */
@@ -628,6 +646,12 @@ export class Engine {
     this.headlightR.intensity = beam;
 
     // camera + sun follow
+    const inCar = this.camera.mode === 'cockpit' && !this.camera.showcase && !this.camera.orbiting;
+    this.setCockpitView(inCar);
+    if (inCar) {
+      this.playerVisual.root.updateMatrixWorld(true);
+      this.playerVisual.built.chassis.localToWorld(this.eye.copy(DRIVER_EYE));
+    }
     this.camera.update(dt, {
       x: v.x,
       y: v.y,
@@ -637,7 +661,28 @@ export class Engine {
       vx: v.vx,
       pitchSlope: v.pitchSlope,
       yawRate: this.simulate ? v.yawRate : 0,
+      eye: inCar ? this.eye : undefined,
     });
+    if (inCar) {
+      const night = this.sky.nightFactor;
+      this.cockpit.update(dt, {
+        speedKmh: v.speedKmh,
+        limitKmh: this.world.speedLimitAt(v.x, v.z),
+        power: v.brakePedal > 0.02 ? -v.brakePedal : v.accelPedal,
+        gear: v.powertrain.gearLabel,
+        steer: v.steer,
+        signalL: (this.signal === 'left' || this.hazards) && this.blinkPhase,
+        signalR: (this.signal === 'right' || this.hazards) && this.blinkPhase,
+        headlights: this.headlights,
+        hour: this.sky.hour,
+        street: this.world.locationAt(v.x, v.z).street,
+        rain: this.weather.rainLevel * (this.weather.kind === 'rain' ? 1 : 0),
+        wipers: this.wipers,
+        sky: this.weather.light,
+        night,
+        map: this.hud.minimapCanvas,
+      });
+    }
     this.shadows.update(this.camera.camera, this.sky.sunDir);
 
     // audio
@@ -715,6 +760,7 @@ export class Engine {
       this.minimap?.update({ x: v.x, z: v.z, heading: v.heading, speed: v.speed }, this.routeOverlay ?? undefined, this.mapMarkers);
     }
 
+    if (inCar) this.cockpit.renderMirrors(this.renderer, this.scene, this.playerVisual.root);
     // main render (HDR post stack except on the lowest tier)
     this.renderer.setScissorTest(false);
     this.renderer.toneMappingExposure = this.exposure;
@@ -729,7 +775,7 @@ export class Engine {
     }
 
     // rear-view mirror inset (scissor viewport)
-    const showMirror = this.mirrorViewT > 0 || (this.camera.mode === 'cockpit' && this.camera.glanceActive === 'mirror');
+    const showMirror = this.mirrorViewT > 0 && !inCar;
     if (showMirror) {
       const w = Math.min(420, window.innerWidth * 0.32);
       const h = w / 2.6;

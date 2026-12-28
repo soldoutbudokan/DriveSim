@@ -25,6 +25,7 @@ import { buildCoach } from './coach';
 import { gapTexture } from './panelGaps';
 import { SEDAN, HATCH, CROSSOVER, SUV, MINIVAN, TAXI, POLICE, PICKUP, VAN, CUTAWAY, type Design } from './designs';
 import type { ShellRes } from './shell';
+import { silhouette, silhouettePaint } from './silhouette';
 
 export { CAR_DIMS };
 export type { BuiltCar, CarDims, CarKind, CarLightMats } from './vehicleTypes';
@@ -47,6 +48,8 @@ const DESIGNS: Partial<Record<CarKind, Design>> = {
 /** LOD switch distances (m): hero detail inside the first, lod1 beyond the second. */
 const LOD_NEAR = 13;
 const LOD_FAR = 42;
+/** Beyond this a car is a silhouette with lamps. */
+const LOD_SILHOUETTE = 90;
 
 /**
  * Paint finish by colour: whites/blacks/reds in traffic are mostly solid
@@ -219,6 +222,8 @@ function buildPassenger(kind: CarKind, design: Design, color: number): BuiltCar 
     body.castShadow = det.castShadow = true;
     body.receiveShadow = det.receiveShadow = lmp.receiveShadow = true;
     gl.renderOrder = 2;
+    // seen from the driver's seat only the painted hood remains (see cockpit.ts)
+    for (const m of [det, lmp, plt, gl]) m.name = 'cabin-hidden';
     lvl.add(body, det, lmp, plt, gl);
     if (g.decals && decalMat) lvl.add(new THREE.Mesh(g.decals, decalMat));
     if (g.steering && !steeringWheel) {
@@ -228,13 +233,22 @@ function buildPassenger(kind: CarKind, design: Design, color: number): BuiltCar 
       const spin = new THREE.Group();
       spin.add(new THREE.Mesh(g.steering.geo, detail));
       pivot.add(spin);
+      pivot.name = 'cabin-hidden';
       chassis.add(pivot);
       steeringWheel = spin;
     }
     lod.addLevel(lvl, dist);
   }
-  chassis.add(lod);
   const heavy = kind === 'ambulance' || kind === 'truck';
+  if (!heavy) {
+    // end of the block: one silhouette mesh plus the lamps
+    const lvl = new THREE.Group();
+    const body = new THREE.Mesh(silhouette(design), silhouettePaint(fleet ? 0xf3f3f1 : color));
+    body.castShadow = body.receiveShadow = true;
+    lvl.add(body, new THREE.Mesh(passengerGeos(design, 'lod1').lamp, lamp.mat));
+    lod.addLevel(lvl, LOD_SILHOUETTE);
+  }
+  chassis.add(lod);
   root.add(
     heavy
       ? contactShadow(dims.length, dims.width, design.dress.axles, design.dress.track)
@@ -281,6 +295,10 @@ function buildPassenger(kind: CarKind, design: Design, color: number): BuiltCar 
       spin.addLevel(m, dist);
       if (wg.caliper) cal.addLevel(new THREE.Mesh(wg.caliper, detail), dist);
       else cal.addLevel(new THREE.Object3D(), dist);
+    }
+    if (!heavy) {
+      spin.addLevel(new THREE.Object3D(), LOD_SILHOUETTE);
+      cal.addLevel(new THREE.Object3D(), LOD_SILHOUETTE);
     }
     pivot.add(cal);
     pivot.add(spin);
