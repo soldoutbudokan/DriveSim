@@ -255,12 +255,14 @@ const FRAG_MAP = /* glsl */ `
   float lush = smoothstep( 0.5, 0.8, nz.r * 0.8 + nz2.r * 0.2 ) * uLawnAmt.x;
   float dry = smoothstep( 0.55, 0.82, nz.g * 0.75 + nz2.r * 0.25 ) * uLawnAmt.y;
   g = mix( g, g * uLawnLush, lush );
-  g = mix( g, mix( g, uLawnDry, 0.4 ), dry );
+  g = mix( g, mix( g, uLawnDry, 0.22 ), dry );
   g *= 0.95 + 0.1 * nz2.b;
   // rare worn / bare patches with ragged, blade-broken edges
   float tl = dot( t1.rgb, vec3( 0.3, 0.59, 0.11 ) );
   float worn = smoothstep( 0.0, 0.09, nz.a - ( 0.8 - uLawnAmt.z * 0.3 ) + ( tl - 0.25 ) * 0.25 + ( nz2.b - 0.5 ) * 0.12 );
   g = mix( g, uLawnDirt * ( 0.85 + 0.3 * nz2.b ), worn * ( uLawnAmt.z > 0.0 ? 1.0 : 0.0 ) );
+  // cool-season turf reads greyer and darker than its blades: self-shadowing between them
+  g = mix( vec3( dot( g, vec3( 0.3, 0.59, 0.11 ) ) ), g, 0.8 ) * vec3( 0.84, 0.8, 0.8 );
   diffuseColor.rgb *= g;
 }
 `;

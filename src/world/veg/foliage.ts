@@ -317,7 +317,7 @@ export function speciesMaterials(id: SpeciesId, keep: readonly number[]): Specie
     map: bs.map,
     normalMap: bs.normal,
     roughnessMap: bs.rough,
-    color: col(def.barkColor),
+    color: col(def.barkColor).multiplyScalar(1.55),
     roughness: 1,
     metalness: 0,
   });

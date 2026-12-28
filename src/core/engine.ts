@@ -296,7 +296,7 @@ export class Engine {
     this.scene.add(tm.group);
   }
 
-  buildPlayer(color = 0x2f6fce): void {
+  buildPlayer(color = 0x1d3f73): void {
     if (this.playerVisual) this.scene.remove(this.playerVisual.root);
     const built = buildCar('sedan', color);
     this.playerVisual = new CarVisual(built);
@@ -722,6 +722,7 @@ export class Engine {
       this.post.exposure = this.exposure;
       this.post.toneMap = this.toneMap;
       this.post.meter.maxGain = 4.2 - 2.5 * this.sky.nightFactor;
+      this.post.setLocal(0.34 - 0.2 * this.sky.nightFactor, 0.24);
       this.post.render(this.renderer, this.camera.camera, dt);
     } else {
       this.renderer.render(this.scene, this.camera.camera);

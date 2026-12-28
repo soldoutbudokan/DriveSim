@@ -344,6 +344,9 @@ struct CitySurf {
 `;
 
 const EVAL = /* glsl */ `
+// per-pane tilt of curtain-wall glass (world space)
+vec3 gPane = vec3(0.0);
+
 CitySurf evalCity(vec2 uv, vec2 duvx, vec2 duvy, float fw, out vec2 dh) {
   CitySurf s;
   s.albedo = vec3(0.5);
@@ -375,6 +378,8 @@ CitySurf evalCity(vec2 uv, vec2 duvx, vec2 duvy, float fw, out vec2 dh) {
     float r2 = ch12(id * 1.7 + seed * 3.3 + 11.0);
     vec3 mortar = vec3(0.5, 0.47, 0.42) * (0.85 + 0.15 * macro);
     if (type == 0 || type == 18) {
+      // a century of soot: fired clay is browner and darker than a paint chip
+      tint = mix(vec3(dot(tint, vec3(0.3, 0.55, 0.15))), tint, 0.84) * vec3(0.8, 0.82, 0.84);
       vec3 b = tint * (0.8 + 0.36 * r);
       b = mix(b, b * vec3(1.1, 0.9, 0.82), r2 * 0.45);
       if (r2 > 0.93) b *= 0.62; // clinkers
@@ -574,33 +579,29 @@ CitySurf evalCity(vec2 uv, vec2 duvx, vec2 duvy, float fw, out vec2 dh) {
     vec3 slabC = bs < 0.4 ? vec3(0.72, 0.73, 0.72) : (bs < 0.75 ? vec3(0.42, 0.45, 0.47) : vec3(0.06, 0.07, 0.08));
     float mull = 0.045;
     float aa = max(fw, 0.002);
-    float inMull = 1.0 - smoothstep(mull - aa, mull + aa, min(f.x, mw - f.x));
-    float inSlab = 1.0 - smoothstep(slabH - aa, slabH + aa, f.y);
+    // filtered coverage: once a pixel spans the bands they average out instead of flickering
+    float inMull = mix(1.0 - smoothstep(mull - aa, mull + aa, min(f.x, mw - f.x)), 2.0 * mull / mw, smoothstep(0.5, 1.4, fw / mw * 2.5));
+    float inSlab = mix(1.0 - smoothstep(slabH - aa, slabH + aa, f.y), slabH / fh, smoothstep(0.25, 0.8, fw / fh * 2.0));
     float spandrelFrac = ch12(vec2(seed, 6.0)) * 0.45;
     float pattern = ch12(vec2(seed, 8.0));
-    float isSpandrel = pattern < 0.5 ? step(r, spandrelFrac) : step(fh - 0.55, f.y) * step(0.5, spandrelFrac * 2.0);
+    // opaque panels stack in vertical strips or run as bands; never at random
+    float isSpandrel = pattern < 0.5 ? step(ch12(vec2(cell.x, seed)), spandrelFrac) : step(fh - 0.55, f.y) * step(0.5, spandrelFrac * 2.0);
+    // heat-strengthened panes are never quite flat or quite parallel
+    gPane = (vec3(r, ch12(cell.yx + seed), ch12(cell + 31.0)) - 0.5) * 0.02;
     vec3 V = normalize(cameraPosition - wp);
     vec3 N = normalize(vCityNrm);
     float NdV = clamp(dot(N, V), 0.0, 1.0);
     float F = 0.08 + 0.92 * pow(1.0 - NdV, 5.0);
-    if (inSlab > 0.5) {
-      s.albedo = slabC * (0.9 + 0.1 * macro);
-      s.rough = 0.45;
-      s.metal = 0.3;
-    } else if (inMull > 0.5) {
-      s.albedo = bs < 0.5 ? vec3(0.45, 0.47, 0.49) : vec3(0.08, 0.09, 0.1);
-      s.metal = 0.8;
-      s.rough = 0.35;
-    } else if (isSpandrel > 0.5) {
+    if (isSpandrel > 0.5) {
       s.glass = 1.0;
       s.albedo = tint * 0.06;
       s.rough = 0.06;
-      s.f0 = mix(vec3(0.06), tint * 0.4 + 0.05, 0.6);
+      s.f0 = mix(vec3(0.1), tint * 0.4 + 0.07, 0.6);
     } else {
       s.glass = 1.0;
       s.albedo = vec3(0.0);
       s.rough = 0.035 + 0.02 * r;
-      s.f0 = mix(vec3(0.05), tint * 0.3 + 0.04, 0.5);
+      s.f0 = mix(vec3(0.13, 0.15, 0.17), tint * 0.45 + 0.1, 0.5);
       vec3 T = cross(vec3(0.0, 1.0, 0.0), N); T = dot(T, T) > 1e-6 ? normalize(T) : vec3(1.0, 0.0, 0.0);
       vec3 rdW = -V;
       vec3 rd = vec3(dot(rdW, T), rdW.y, dot(rdW, -N));
@@ -620,6 +621,15 @@ CitySurf evalCity(vec2 uv, vec2 duvx, vec2 duvy, float fw, out vec2 dh) {
       // tinted glass absorbs on the way in and out
       s.emit = inside * tint * 1.6 * (1.0 - F);
     }
+    // slab edges and mullions over the glass, blended by coverage
+    vec3 mullC = bs < 0.5 ? vec3(0.45, 0.47, 0.49) : vec3(0.08, 0.09, 0.1);
+    float cov = max(inSlab, inMull);
+    vec3 solid = mix(mullC, slabC * (0.9 + 0.1 * macro), inSlab / max(cov, 1e-3));
+    s.albedo = mix(s.albedo, solid, cov);
+    s.f0 = mix(s.f0, vec3(0.06), cov);
+    s.rough = mix(s.rough, 0.42, cov);
+    s.emit *= 1.0 - cov;
+    gPane *= 1.0 - cov;
   } else if (type == 11) {
     vec2 cellSz = 1.0 / uSignGrid;
     float idx = seed;
@@ -746,7 +756,7 @@ diffuseColor.rgb = cs.albedo;`,
       )
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = cs.rough;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = cs.metal;')
-      .replace('#include <normal_fragment_maps>', 'normal = cityPerturb( - vViewPosition, normal, cDh, faceDirection );')
+      .replace('#include <normal_fragment_maps>', 'normal = cityPerturb( - vViewPosition, normal, cDh, faceDirection );\nnormal = normalize(normal + (viewMatrix * vec4(gPane, 0.0)).xyz);')
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += cs.emit;')
       .replace(
         '#include <lights_physical_fragment>',

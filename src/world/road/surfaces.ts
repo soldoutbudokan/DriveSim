@@ -8,6 +8,7 @@
  */
 
 import * as THREE from 'three';
+import { lawnMaterial } from '../veg/lawn';
 import { grassSet, surfaceMaterial } from '../materials';
 import {
   applyCanyon,
@@ -219,9 +220,7 @@ export function createRoadMaterials(): RoadMaterials {
   materials.set('curb', walkMat('curb', smooth, 3, lin(0xada9a1).divide(lin(0xb5b1a8))));
 
   // soft ground (matches the district ground plane's grass set)
-  const grass = surfaceMaterial(grassSet(), {
-    macro: { scale: 55, strength: 0.22, tint: new THREE.Color(0x6e6a48), tintAmount: 0.45 },
-  });
+  const grass = lawnMaterial({ wear: 0.45 });
   grass.name = 'road:grass';
   materials.set('grass', grass);
   // gravel shoulder: the smooth concrete set at half scale, darker and warmer (UVs in metres)

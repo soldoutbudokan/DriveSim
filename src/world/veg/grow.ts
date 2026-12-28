@@ -204,7 +204,7 @@ function grow(ctx: GrowCtx, parent: Branch | null, parentIdx: number, start: THR
         const side = perpendicular(d, 0, wobble).setY(0);
         if (side.lengthSq() > 1e-4) {
           side.normalize();
-          d.addScaledVector(side, zz * def.zigzag * (0.7 + rng() * 0.6));
+          d.addScaledVector(side, zz * def.zigzag * (0.7 + rng() * 0.6) * Math.min(1, step / 0.8) * (level === 1 ? 0.4 : 1));
           zz = -zz;
         }
       }
@@ -331,12 +331,14 @@ interface NodeRef {
 function growFoliage(ctx: GrowCtx, carriers: Branch[], cardSize: number, addCard: (base: THREE.Vector3, along: THREE.Vector3, bw: number, phase: number, twigRand: number) => void): void {
   const { def, rng, env, H } = ctx;
   const area = shellArea(env);
-  const nCards = Math.round((def.layers * area) / (def.cover * cardSize * cardSize));
+  // small trees are mostly shell: they need more leaf per square metre to read as a full crown
+  const small = Math.min(1, Math.max(0, (13 - H) / 6));
+  const nCards = Math.round((def.layers * (1 + 1.15 * small) * area) / (def.cover * cardSize * cardSize));
   const perTwig = 2.6;
   const conifer = def.form === 'conifer';
   const nTwigs = Math.max(8, Math.round(conifer ? nCards : nCards / perTwig));
   const shell = def.shellDepth * Math.sqrt(ctx.scale);
-  const reach = 1.5 * Math.sqrt(ctx.scale);
+  const reach = 1.5 * Math.sqrt(ctx.scale) + 0.7 * small;
   // dense 1 m grid of attach nodes over the crown box (linked lists in typed arrays)
   const CELL = 1.0;
   const margin = env.R * 1.8 + 2;
@@ -413,7 +415,7 @@ function growFoliage(ctx: GrowCtx, carriers: Branch[], cardSize: number, addCard
     // clumping: foliage gathers into masses with gaps between (two octaves of 3D noise)
     const cs = def.clump[1] * Math.sqrt(ctx.scale);
     const cn = noise3(P.x / cs, P.y / cs, P.z / cs, clumpSeed) * 0.7 + noise3(P.x / (cs * 0.45), P.y / (cs * 0.45), P.z / (cs * 0.45), clumpSeed + 7) * 0.3;
-    if (rng() > Math.pow(Math.min(1, Math.max(0, (cn - 0.5) * 2.2 + 0.5 + (1 - def.clump[0]) * 0.5)), 1.5)) continue;
+    if (rng() > Math.pow(Math.min(1, Math.max(0, (cn - 0.5) * 2.2 + 0.5 + (1 - def.clump[0] * (1 - 0.6 * small)) * 0.5)), 1.5)) continue;
     const node = nearest(P);
     if (!node) continue;
     const d = P.distanceTo(node.p);
@@ -545,7 +547,7 @@ export function growSkeleton(id: SpeciesId, height: number, seed: number): Skele
   const big = H > 11;
   const limbs: Branch[] = [];
   if (decurrent) {
-    const n = def.leaders[0] + Math.floor(rng() * (def.leaders[1] - def.leaders[0] + 1));
+    const n = def.leaders[0] + Math.floor(rng() * (def.leaders[1] - def.leaders[0] + 1)) + (H < 11 ? 1 : 0);
     const az0 = rng() * Math.PI * 2;
     for (let i = 0; i < n; i++) {
       const az = az0 + (i / n) * Math.PI * 2 + (rng() - 0.5) * 0.8;
@@ -567,13 +569,13 @@ export function growSkeleton(id: SpeciesId, height: number, seed: number): Skele
       }
     }
     // second-order limbs along the leaders
-    for (const ld of [...limbs]) spawnChildren(ctx, ld, 2, def.limbDensity / Math.sqrt(scale), def.limbAngle, 0.03, [0.5, 0.95], false, true);
+    for (const ld of [...limbs]) spawnChildren(ctx, ld, 2, (def.limbDensity * (H < 11 ? 1.6 : 1)) / Math.sqrt(scale), def.limbAngle, 0.03, [0.5, 0.95], false, true);
   } else {
     // excurrent / conifer: scaffold limbs along the central leader
     const L = lengthOf(trunk);
     const startT = Math.max(0.02, (yb + 0.25) / L);
     const conifer = def.form === 'conifer';
-    const count = Math.round((L * (1 - startT)) * def.limbDensity / Math.sqrt(scale));
+    const count = Math.round((L * (1 - startT)) * def.limbDensity * (H < 11 && !conifer ? 1.45 : 1) / Math.sqrt(scale));
     let az = rng() * Math.PI * 2;
     for (let i = 0; i < count; i++) {
       const t = startT + (1 - startT) * ((i + rng() * 0.6) / count);
@@ -622,7 +624,7 @@ export function growSkeleton(id: SpeciesId, height: number, seed: number): Skele
 
   const cards: LeafCard[] = [];
   const toneSeed = Math.floor(rng() * 100000);
-  const cardSize = def.cardSize * Math.pow(scale, 0.25);
+  const cardSize = def.cardSize * Math.pow(scale, 0.25) * (def.form !== 'conifer' && H < 11 ? 0.82 : 1);
   const crownMid = new THREE.Vector3(env.cx, (yb + H) / 2, env.cz);
   const addCard = (base: THREE.Vector3, along: THREE.Vector3, bw: number, phase: number, twigRand: number): void => {
     const up = along.clone();

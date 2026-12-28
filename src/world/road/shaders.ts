@@ -258,8 +258,8 @@ void roadSurface() {
   // track slab cracks along its rails and joints instead)
 #ifndef TRACKBED
   {
-    float zone = smoothstep(0.42, 0.62, nzA.b) * crackAge;
-    float snake = rBand(snakeN, 0.012 + 0.006 * nzC.g, wSnake) * zone;
+    float zone = smoothstep(0.62, 0.72, nzA.b) * crackAge;
+    float snake = rBand(snakeN, 0.009 + 0.005 * nzC.g, wSnake) * smoothstep(0.7, 0.78, nzA.b) * crackAge * 0.7;
     sealant = max(sealant, snake);
     crackDark = max(crackDark, rBand(snakeN2, 0.003, wSnake2) * zone * 0.6);
   }

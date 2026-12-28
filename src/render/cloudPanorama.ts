@@ -75,9 +75,10 @@ float cloudCover(vec2 xz, float lod) {
 float cloudDensity(vec3 p, float lod, bool detail) {
   float f = (p.y - CLOUD_BASE) / (CLOUD_TOP - CLOUD_BASE);
   if (f < 0.0 || f > 1.0) return 0.0;
+  p.xz += vec2(0.75, 0.25) * f * 620.0; // wind shear leans the towers
   float wc = cloudCover(p.xz, lod);
   if (wc <= 0.0) return 0.0;
-  float topH = 0.18 + 0.82 * wc * wc;
+  float topH = 0.2 + 0.62 * wc * wc * wc;
   float hf = f / topH;
   if (hf >= 1.0) return 0.0;
   float prof = smoothstep(0.0, 0.035 / topH, hf) * (1.0 - smoothstep(0.25, 1.0, hf));
@@ -101,9 +102,10 @@ float cloudDensity(vec3 p, float lod, bool detail) {
 bool cloudNear(vec3 p, float lod) {
   float f = (p.y - CLOUD_BASE) / (CLOUD_TOP - CLOUD_BASE);
   if (f < 0.0 || f > 1.0) return false;
+  p.xz += vec2(0.75, 0.25) * f * 620.0; // wind shear leans the towers
   float wc = cloudCover(p.xz, lod);
   if (wc <= 0.0) return false;
-  float topH = 0.18 + 0.82 * wc * wc;
+  float topH = 0.2 + 0.62 * wc * wc * wc;
   float hf = f / topH;
   if (hf >= 1.0) return false;
   float prof = smoothstep(0.0, 0.035 / topH, hf) * (1.0 - smoothstep(0.25, 1.0, hf));

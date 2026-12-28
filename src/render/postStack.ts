@@ -12,6 +12,7 @@
 
 import * as THREE from 'three';
 import { ExposureMeter } from './exposureMeter';
+import { LocalExposure, LOCAL_EXPOSURE_GLSL } from './localExposure';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
@@ -47,9 +48,11 @@ uniform float uVignette;
 uniform float uGrain;
 uniform float uTime;
 uniform vec2 uResolution;
+uniform vec2 uLocal;
 varying vec2 vUv;
 #include <common>
 #include <tonemapping_pars_fragment>
+${LOCAL_EXPOSURE_GLSL}
 
 float hashG(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -81,9 +84,13 @@ vec3 gtToneMapping(vec3 c) {
 }
 
 void main() {
-  vec3 c = texture2D(tDiffuse, vUv).rgb * uExposure * uWhite;
-  // metered exposure (see ExposureMeter)
-  c *= texture2D(tMeter, vec2(0.5)).r;
+  vec3 c = texture2D(tDiffuse, vUv).rgb;
+  float gain = uExposure * texture2D(tMeter, vec2(0.5)).r;
+  // regional exposure: pull shade up and highlights down toward middle grey
+  float lp = log2(clamp(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.001, 16.0));
+  float off = -2.4 - (regionLog(vUv, lp) + log2(max(gain, 1e-4)));
+  gain *= exp2(off > 0.0 ? min(off, 4.0) * uLocal.x : max(off, -4.0) * uLocal.y);
+  c *= gain * uWhite;
   // a single NaN/Inf pixel would otherwise turn into a black hole (or, through bloom, a black frame)
   if (any(isnan(c)) || any(isinf(c))) c = vec3(0.0);
   #if defined(TM_AGX)
@@ -128,6 +135,7 @@ export class PostStack {
   private grade: THREE.ShaderMaterial;
   private quad: FullScreenQuad;
   readonly meter = new ExposureMeter();
+  private readonly local = new LocalExposure();
   private width = 1;
   private height = 1;
   private opts: PostOptions;
@@ -153,11 +161,14 @@ export class PostStack {
       uniforms: {
         tDiffuse: { value: null },
         tMeter: { value: null },
+        tGrid: { value: null },
+        // share of the shade / highlight offset that is corrected
+        uLocal: { value: new THREE.Vector2(0.34, 0.24) },
         toneMappingExposure: { value: 1 },
         uExposure: { value: 1 },
         // a touch warmer than daylight balance: open shade is lit by blue sky
         uWhite: { value: new THREE.Vector3(1.045, 1.0, 0.93) },
-        uContrast: { value: 0.12 },
+        uContrast: { value: 0.2 },
         uSaturation: { value: 1.0 },
         uVignette: { value: 0.18 },
         uGrain: { value: 0.012 },
@@ -213,6 +224,11 @@ export class PostStack {
     this.grade.uniforms.uExposure.value = v;
   }
 
+  /** Strength of the regional shade lift and highlight hold-back (0..1). */
+  setLocal(shade: number, highlight: number): void {
+    (this.grade.uniforms.uLocal.value as THREE.Vector2).set(shade, highlight);
+  }
+
   setGrade(p: { contrast?: number; saturation?: number; vignette?: number; grain?: number; white?: THREE.Vector3 }): void {
     const u = this.grade.uniforms;
     if (p.contrast !== undefined) u.uContrast.value = p.contrast;
@@ -234,6 +250,7 @@ export class PostStack {
       src = this.aoRT;
     }
     this.grade.uniforms.tMeter.value = this.meter.update(renderer, src.texture, dt);
+    this.grade.uniforms.tGrid.value = this.local.update(renderer, src.texture);
     if (this.bloom) this.bloom.render(renderer, src, src, dt, false);
     const def = this.toneMap === 'film' ? 'TM_FILM' : this.toneMap === 'agx' ? 'TM_AGX' : this.toneMap === 'neutral' ? 'TM_NEUTRAL' : 'TM_ACES';
     if (!(def in (this.grade.defines ?? {}))) {
@@ -255,5 +272,6 @@ export class PostStack {
     this.grade.dispose();
     this.quad.dispose();
     this.meter.dispose();
+    this.local.dispose();
   }
 }
