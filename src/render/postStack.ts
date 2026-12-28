@@ -5,12 +5,13 @@
  * ambient occlusion reads the real depth of what was drawn (alpha-tested
  * leaves included — a separate normal pass would see them as solid cards).
  *
- * The grade replaces three's OutputPass: exposure, tone mapping (ACES or
- * AgX), a gentle filmic contrast/saturation trim, a faint lens vignette and
+ * The grade replaces three's OutputPass: metered exposure, tone mapping
+ * (a filmic curve by default), a gentle filmic contrast/saturation trim, a faint lens vignette and
  * fine temporal grain that hides banding in smooth sky gradients.
  */
 
 import * as THREE from 'three';
+import { ExposureMeter } from './exposureMeter';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
@@ -28,7 +29,7 @@ THREE.ShaderChunk.opaque_fragment = THREE.ShaderChunk.opaque_fragment.replace(
   'outgoingLight = any( isnan( outgoingLight ) ) ? vec3( 0.0 ) : min( outgoingLight, vec3( 48.0 ) );\ngl_FragColor = vec4( outgoingLight, diffuseColor.a );',
 );
 
-export type ToneMap = 'aces' | 'agx' | 'neutral';
+export type ToneMap = 'film' | 'aces' | 'agx' | 'neutral';
 
 const GRADE_VERT = /* glsl */ `
 varying vec2 vUv;
@@ -37,6 +38,7 @@ void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(
 
 const GRADE_FRAG = /* glsl */ `
 uniform sampler2D tDiffuse;
+uniform sampler2D tMeter;
 uniform float uExposure;
 uniform vec3 uWhite;
 uniform float uContrast;
@@ -55,14 +57,41 @@ float hashG(vec2 p) {
   return fract((p3.x + p3.y) * p3.z);
 }
 
+// Uchimura's "GT" filmic curve: a short toe that keeps shade readable, a
+// true linear mid section and a long soft shoulder for sky and sunlit concrete
+float gt1(float x) {
+  const float P = 1.0, a = 1.02, m = 0.22, l = 0.36, c = 1.22;
+  const float l0 = (P - m) * l / a;
+  const float S0 = m + l0;
+  const float S1 = m + a * l0;
+  const float C2 = a * P / (P - S1);
+  float T = m * pow(max(x, 0.0) / m, c);
+  float L = m + a * (x - m);
+  float S = P - (P - S1) * exp(-C2 * (x - S0) / P);
+  float w0 = 1.0 - smoothstep(0.0, m, x);
+  float w2 = step(m + l0, x);
+  return T * w0 + L * (1.0 - w0 - w2) + S * w2;
+}
+vec3 gtToneMapping(vec3 c) {
+  // roll very bright colours toward white the way film and sensors clip
+  float peak = max(c.r, max(c.g, c.b));
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  c = mix(c, vec3(l), 0.55 * smoothstep(0.8, 6.0, peak));
+  return vec3(gt1(c.r), gt1(c.g), gt1(c.b));
+}
+
 void main() {
   vec3 c = texture2D(tDiffuse, vUv).rgb * uExposure * uWhite;
+  // metered exposure (see ExposureMeter)
+  c *= texture2D(tMeter, vec2(0.5)).r;
   // a single NaN/Inf pixel would otherwise turn into a black hole (or, through bloom, a black frame)
   if (any(isnan(c)) || any(isinf(c))) c = vec3(0.0);
   #if defined(TM_AGX)
     c = AgXToneMapping(c);
   #elif defined(TM_NEUTRAL)
     c = NeutralToneMapping(c);
+  #elif defined(TM_FILM)
+    c = gtToneMapping(c);
   #else
     c = ACESFilmicToneMapping(c);
   #endif
@@ -98,12 +127,13 @@ export class PostStack {
   private bloom: UnrealBloomPass | null = null;
   private grade: THREE.ShaderMaterial;
   private quad: FullScreenQuad;
+  readonly meter = new ExposureMeter();
   private width = 1;
   private height = 1;
   private opts: PostOptions;
   private camera: THREE.PerspectiveCamera;
   private scene: THREE.Scene;
-  toneMap: ToneMap = 'aces';
+  toneMap: ToneMap = 'film';
 
   constructor(scene: THREE.Scene, camera: THREE.PerspectiveCamera, opts: PostOptions) {
     this.scene = scene;
@@ -122,6 +152,7 @@ export class PostStack {
       fragmentShader: GRADE_FRAG,
       uniforms: {
         tDiffuse: { value: null },
+        tMeter: { value: null },
         toneMappingExposure: { value: 1 },
         uExposure: { value: 1 },
         uWhite: { value: new THREE.Vector3(1, 1, 1) },
@@ -201,8 +232,9 @@ export class PostStack {
       this.gtao.render(renderer, this.aoRT, this.sceneRT, dt, false);
       src = this.aoRT;
     }
+    this.grade.uniforms.tMeter.value = this.meter.update(renderer, src.texture, dt);
     if (this.bloom) this.bloom.render(renderer, src, src, dt, false);
-    const def = this.toneMap === 'agx' ? 'TM_AGX' : this.toneMap === 'neutral' ? 'TM_NEUTRAL' : 'TM_ACES';
+    const def = this.toneMap === 'film' ? 'TM_FILM' : this.toneMap === 'agx' ? 'TM_AGX' : this.toneMap === 'neutral' ? 'TM_NEUTRAL' : 'TM_ACES';
     if (!(def in (this.grade.defines ?? {}))) {
       this.grade.defines = { [def]: '' };
       this.grade.needsUpdate = true;
@@ -221,5 +253,6 @@ export class PostStack {
     this.bloom?.dispose();
     this.grade.dispose();
     this.quad.dispose();
+    this.meter.dispose();
   }
 }

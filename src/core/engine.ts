@@ -115,7 +115,7 @@ export class Engine {
   private probeWasOn: boolean | null = null;
   /** Scene exposure (both the post grade and the direct path). */
   exposure = 1.0;
-  toneMap: ToneMap = 'aces';
+  toneMap: ToneMap = 'film';
 
   simTime = 0;
   paused = false;
@@ -345,6 +345,7 @@ export class Engine {
     if (!this.safePose) this.safePose = this.world.spawn();
     this.vehicle.teleport(this.safePose);
     this.probe?.invalidate();
+    this.post?.meter.reset();
     this.signal = 'off';
     this.camera.snap();
     this.hud.toast('Respawned at the last safe spot.', 'info');
@@ -353,6 +354,7 @@ export class Engine {
   spawnAt(pose: VehiclePose): void {
     this.vehicle.teleport(pose);
     this.probe?.invalidate();
+    this.post?.meter.reset();
     this.safePose = { ...pose };
     this.signal = 'off';
     this.scanSince = this.simTime;
