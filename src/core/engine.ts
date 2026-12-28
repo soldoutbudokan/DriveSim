@@ -45,6 +45,8 @@ export interface WorldBase {
   onPropHit?(ref: unknown): void;
   /** Night factor 0..1 for emissives (streetlights, windows). */
   setNight?(f: number): void;
+  /** Viewer position, for level-of-detail selection. */
+  viewFrom?(x: number, z: number): void;
   /** Whether scene.environment is the street-level reflection probe (else sky only). */
   setCityProbe?(active: boolean): void;
   /** Rain sheen 0..1 on the road surfaces. */
@@ -575,6 +577,7 @@ export class Engine {
         this.probeWasOn = probeOn;
       }
       this.scene.environmentIntensity = 1.0;
+      this.world.viewFrom?.(cp.x, cp.z);
       this.world.setNight?.(this.sky.nightFactor);
       this.world.setWetness?.(this.weather.wetness);
       this.world.setSnow?.(this.weather.snowCover);

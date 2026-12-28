@@ -86,6 +86,8 @@ export interface CityResult {
   footprints: Array<{ x: number; z: number; heading: number; halfW: number; halfL: number }>;
   /** Free spots in block interiors and yards for trees. */
   yardTrees: Array<{ x: number; z: number }>;
+  /** Cars parked in the strip-plaza lots. */
+  lotCars: Array<{ x: number; z: number; heading: number }>;
   tris: number;
 }
 
@@ -130,6 +132,7 @@ export function buildCity(collision: CollisionWorld, deps: CityDeps, seed = 77):
   const houses: HouseSpot[] = [];
   const footprints: CityResult['footprints'] = [];
   const yardTrees: CityResult['yardTrees'] = [];
+  const lotCars: CityResult['lotCars'] = [];
   const addFoot = (f: Frame, s0: number, w: number, depth: number): void => {
     const cx = f.x(s0 + w / 2, -depth / 2);
     const cz = f.z(s0 + w / 2, -depth / 2);
@@ -191,7 +194,7 @@ export function buildCity(collision: CollisionWorld, deps: CityDeps, seed = 77):
       }
       for (const run of runs) {
         if (run.len < 6 || run.kind === 'none') continue;
-        buildRun(b, run, rng, houses, addFoot);
+        buildRun(b, run, rng, houses, addFoot, lotCars);
       }
       // interior
       const ix0 = pW + depth.W + 6;
@@ -209,12 +212,12 @@ export function buildCity(collision: CollisionWorld, deps: CityDeps, seed = 77):
   const mat = cityMaterial();
   b.build(mat, group);
   console.info(`DriveSim city: ${Math.round(b.tris / 1000)}k tris, ${group.children.length} meshes, ${houses.length} houses`);
-  return { group, houses, footprints, yardTrees, tris: b.tris };
+  return { group, houses, footprints, yardTrees, lotCars, tris: b.tris };
 }
 
 /* ------------------------------------------------------------------ */
 
-function buildRun(b: CityBuilder, run: Run, rng: () => number, houses: HouseSpot[], addFoot: (f: Frame, s0: number, w: number, d: number) => void): void {
+function buildRun(b: CityBuilder, run: Run, rng: () => number, houses: HouseSpot[], addFoot: (f: Frame, s0: number, w: number, d: number) => void, lotCars: CityResult['lotCars']): void {
   const f = run.frame;
   switch (run.kind) {
     case 'queen':
@@ -300,8 +303,10 @@ function buildRun(b: CityBuilder, run: Run, rng: () => number, houses: HouseSpot
         b.m(Surf.Roof, 0x4a4a48);
         b.quad(pl.p(0, 0, -0.5), pl.p(run.len, 0, -0.5), pl.p(run.len, 0, -setback + 0.5), pl.p(0, 0, -setback + 0.5), [0, 0], [run.len, 0], [run.len, setback], [0, setback]);
         b.m(Surf.Paint, 0xd8d6cf);
+        const carRng = mulberry32(Math.floor(fr.ox * 7 + fr.oz * 13) >>> 0);
         for (let x = 4; x < run.len - 4; x += 2.75) {
           b.quad(pl.p(x, 0.005, -setback + 6.4), pl.p(x + 0.1, 0.005, -setback + 6.4), pl.p(x + 0.1, 0.005, -setback + 1.2), pl.p(x, 0.005, -setback + 1.2), [0, 0], [0.1, 0], [0.1, 5.2], [0, 5.2]);
+          if (x + 2.8 < run.len - 4 && carRng() < 0.55) lotCars.push({ x: f.x(x + 1.42, -setback + 3.9), z: f.z(x + 1.42, -setback + 3.9), heading: carRng() < 0.8 ? f.heading + Math.PI : f.heading });
         }
       }
       break;

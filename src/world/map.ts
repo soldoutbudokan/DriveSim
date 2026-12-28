@@ -188,14 +188,14 @@ E('lotIn', 'LE', 'LOTA', { lanesF: 1, lanesB: 1, limit: 20, kind: 'lot', name: '
 
 const DUNDAS = { limit: 50, kind: 'city' as const, name: 'Dundas St W', area: 'Chinatown' };
 E('kg1', 'KW', 'KB', { lanesF: 2, lanesB: 2, ...DUNDAS });
-E('kg2', 'KB', 'KS', { lanesF: 2, lanesB: 2, ...DUNDAS });
-E('kg3', 'KS', 'KU', { lanesF: 2, lanesB: 2, ...DUNDAS });
-E('kg4', 'KU', 'KM', { lanesF: 2, lanesB: 2, ...DUNDAS });
+E('kg2', 'KB', 'KS', { lanesF: 2, lanesB: 2, ...DUNDAS, parkingF: true, parkingB: true });
+E('kg3', 'KS', 'KU', { lanesF: 2, lanesB: 2, ...DUNDAS, parkingF: true, parkingB: true });
+E('kg4', 'KU', 'KM', { lanesF: 2, lanesB: 2, ...DUNDAS, parkingF: true, parkingB: true });
 // construction: EB right lane closed mid-block
 E('kg5', 'KM', 'RBW', { lanesF: 2, lanesB: 2, ...DUNDAS, closureF: [60, 235] });
 E('kg6', 'RBE', 'KE', { lanesF: 2, lanesB: 2, ...DUNDAS });
 
-const QUEEN = { limit: 50, kind: 'city' as const, name: 'Queen St W', area: 'Downtown', streetcar: true };
+const QUEEN = { limit: 50, kind: 'city' as const, name: 'Queen St W', area: 'Downtown', streetcar: true, parkingF: true, parkingB: true };
 E('qn1', 'QW', 'QB', { lanesF: 2, lanesB: 2, limit: 50, kind: 'city', name: 'Queen St W', area: 'Downtown' });
 E('qn2', 'QB', 'QS', { lanesF: 2, lanesB: 2, ...QUEEN });
 E('qn3', 'QS', 'QU', { lanesF: 2, lanesB: 2, ...QUEEN });
@@ -204,11 +204,11 @@ E('qn5', 'QM', 'QD', { lanesF: 2, lanesB: 2, ...QUEEN });
 E('qn6', 'QD', 'QE', { lanesF: 2, lanesB: 2, limit: 50, kind: 'city', name: 'Queen St W', area: 'Downtown' });
 
 const PALM = { limit: 40, kind: 'residential' as const, name: 'Palmerston Ave', area: 'Harbord Village', bike: true };
-E('pm1', 'PW', 'PB', { lanesF: 1, lanesB: 1, ...PALM });
-E('pm2', 'PB', 'PS', { lanesF: 1, lanesB: 1, ...PALM });
-E('pm3', 'PS', 'PU', { lanesF: 1, lanesB: 1, ...PALM });
+E('pm1', 'PW', 'PB', { lanesF: 1, lanesB: 1, ...PALM, parkingB: true });
+E('pm2', 'PB', 'PS', { lanesF: 1, lanesB: 1, ...PALM, parkingB: true });
+E('pm3', 'PS', 'PU', { lanesF: 1, lanesB: 1, ...PALM, parkingB: true });
 E('pm4', 'PU', 'PM', { lanesF: 1, lanesB: 1, ...PALM }); // school zone (30) overlays here
-E('pm5', 'PM', 'PD', { lanesF: 1, lanesB: 1, ...PALM });
+E('pm5', 'PM', 'PD', { lanesF: 1, lanesB: 1, ...PALM, parkingB: true });
 
 // Euclid Crescent (US → MS through the south)
 E('eucl1', 'US', 'MS', {
@@ -229,11 +229,11 @@ E('eucl1', 'US', 'MS', {
 /* edges — north-south avenues                                         */
 /* ------------------------------------------------------------------ */
 
-const SHAW = { limit: 40, kind: 'residential' as const, name: 'Shaw St', area: 'West Side' };
+const SHAW = { limit: 40, kind: 'residential' as const, name: 'Shaw St', area: 'West Side', parkingF: true };
 E('shaw1', 'FW', 'KW', { lanesF: 1, lanesB: 1, ...SHAW });
 E('shaw2', 'KW', 'QW', { lanesF: 1, lanesB: 1, ...SHAW });
 E('shaw3', 'QW', 'PW', { lanesF: 1, lanesB: 1, ...SHAW });
-const SHAWE = { limit: 40, kind: 'residential' as const, name: 'Logan Ave', area: 'East Side' };
+const SHAWE = { limit: 40, kind: 'residential' as const, name: 'Logan Ave', area: 'East Side', parkingB: true };
 E('shawE1', 'FE', 'KE', { lanesF: 1, lanesB: 1, ...SHAWE });
 E('shawE2', 'KE', 'QE', { lanesF: 1, lanesB: 1, ...SHAWE });
 E('shawE3', 'QE', 'PD', { lanesF: 1, lanesB: 1, ...SHAWE, via: [{ x: 700, z: 280 }, { x: 660, z: 340 }] });
@@ -248,19 +248,19 @@ E('bat4', 'PB', 'BS', { lanesF: 1, lanesB: 1, limit: 40, kind: 'residential', na
 const SPA = { limit: 50, kind: 'city' as const, name: 'Spadina Ave', area: 'Downtown' };
 E('spa1', 'FS', 'KS', { lanesF: 2, lanesB: 2, ...SPA });
 E('spa2', 'KS', 'QS', { lanesF: 2, lanesB: 2, ...SPA });
-E('spa4', 'QS', 'PS', { lanesF: 1, lanesB: 1, limit: 40, kind: 'residential', name: 'Spadina Ave', area: 'Harbord Village' });
+E('spa4', 'QS', 'PS', { lanesF: 1, lanesB: 1, limit: 40, kind: 'residential', name: 'Spadina Ave', area: 'Harbord Village', parkingF: true });
 
 const UNI = { limit: 50, kind: 'city' as const, name: 'University Ave', area: 'Downtown' };
 E('uni1', 'FU', 'KU', { lanesF: 2, lanesB: 2, ...UNI });
 E('uni2', 'KU', 'QU', { lanesF: 2, lanesB: 2, ...UNI });
 E('uni3', 'QU', 'PU', { lanesF: 2, lanesB: 2, limit: 50, kind: 'city', name: 'University Ave', area: 'Downtown', bike: true });
-E('uni4', 'PU', 'US', { lanesF: 1, lanesB: 1, limit: 40, kind: 'residential', name: 'University Ave', area: 'Harbord Village', bike: true });
+E('uni4', 'PU', 'US', { lanesF: 1, lanesB: 1, limit: 40, kind: 'residential', name: 'University Ave', area: 'Harbord Village', parkingB: true, bike: true });
 
 const MCC = { limit: 50, kind: 'city' as const, name: 'McCaul Ave', area: 'Downtown' };
 E('mcc1', 'FM', 'KM', { lanesF: 1, lanesB: 1, ...MCC });
 E('mcc2', 'KM', 'QM', { lanesF: 1, lanesB: 1, ...MCC });
-E('mcc4', 'QM', 'PM', { lanesF: 1, lanesB: 1, limit: 40, kind: 'residential', name: 'McCaul Ave', area: 'Harbord Village' });
-E('mcc5', 'PM', 'MS', { lanesF: 1, lanesB: 1, limit: 40, kind: 'residential', name: 'McCaul Ave', area: 'Harbord Village' });
+E('mcc4', 'QM', 'PM', { lanesF: 1, lanesB: 1, limit: 40, kind: 'residential', name: 'McCaul Ave', area: 'Harbord Village', parkingF: true });
+E('mcc5', 'PM', 'MS', { lanesF: 1, lanesB: 1, limit: 40, kind: 'residential', name: 'McCaul Ave', area: 'Harbord Village', parkingF: true });
 
 const DAV = { limit: 50, kind: 'city' as const, name: 'Davenport Rd', area: 'East Side' };
 E('dav1', 'FD', 'RBN', { lanesF: 1, lanesB: 1, ...DAV });

@@ -191,6 +191,10 @@ export class CityWorld implements WorldBase {
     this.roads.setSnow?.(f);
   }
 
+  viewFrom(x: number, z: number): void {
+    this.props.parked.update(x, z);
+  }
+
   update(dt: number, simTime: number): void {
     this.signals.update(simTime);
     this.signals.setPxoActive(this.pxo.active);

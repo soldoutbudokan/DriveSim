@@ -22,6 +22,7 @@ import { addDriveTest, addIndustrial, addMidrise, addSchool, addTower, buildHous
 import { buildCity, PLAN } from './city/layout';
 import { cityNight } from './city/cityMaterial';
 import { buildGround, buildHedges, buildTrees, streetTreeSpots, type HedgeSpot, type TreeSpot } from './vegetation';
+import { ParkedCars, curbSpots, type ParkedSpot } from './parkedCars';
 import { dressNetwork, placeStreetNameSigns } from './street/dressing';
 import { Furniture, furnitureNight, type FurnitureResult } from './furniture';
 
@@ -35,7 +36,7 @@ export interface Cone {
 export interface PropsResult {
   group: THREE.Group;
   cones: Cone[];
-  parkedCars: BuiltCar[];
+  parked: ParkedCars;
   /** Drive night factor 0..1: window/streetlight emissives. */
   setNight(f: number): void;
   /** Snow cover 0..1 on grass and roofs. */
@@ -63,7 +64,6 @@ export function buildProps(net: RoadNetwork, collision: CollisionWorld, seed = 2
     marks.push(`${label} ${Math.round(performance.now() - tStart)}`);
   };
   const cones: Cone[] = [];
-  const parkedCars: BuiltCar[] = [];
 
   /** Paved half-width of the street nearest a point (for setbacks). */
   const streetHalf = (x: number, z: number): number => {
@@ -425,31 +425,23 @@ export function buildProps(net: RoadNetwork, collision: CollisionWorld, seed = 2
   }
 
   /* ---------------- parked cars (parallel-parking exercise) ---------------- */
+  const spots: ParkedSpot[] = [...curbSpots(net), ...city.lotCars];
   const bat3 = net.edges.get(PARKING_BAYS.edgeId);
   if (bat3) {
     const off = -(LANE_W.residential + 2.3 / 2 + 0.15);
-    const place = (s: number, kind: 'sedan' | 'suv' | 'hatch', color: number): void => {
+    const place = (s: number): void => {
       const smp = polylineAt(bat3.center, s);
-      const px = smp.point.x + smp.dir.z * off;
-      const pz = smp.point.z - smp.dir.x * off;
-      const heading = Math.atan2(smp.dir.x, smp.dir.z);
-      const car = buildCar(kind, color);
-      car.root.position.set(px, 0, pz);
-      car.root.rotation.y = heading;
-      car.root.traverse((o) => (o.castShadow = o.castShadow || o.type === 'Mesh'));
-      group.add(car.root);
-      parkedCars.push(car);
-      collision.addOBB({ x: px, z: pz, heading, halfW: car.dims.width / 2, halfL: car.dims.length / 2, tag: 'parkedCar' });
+      spots.push({ x: smp.point.x + smp.dir.z * off, z: smp.point.z - smp.dir.x * off, heading: Math.atan2(smp.dir.x, smp.dir.z) });
     };
-    const colors = [0x8a8d93, 0x3b4754, 0x6d2e2a, 0x2e4d3a, 0xcfd2d6, 0x1d1f24];
-    for (let s = PARKING_BAYS.s0; s <= PARKING_BAYS.s1; s += 12.5) {
-      const inGap = s > PARKING_BAYS.gap0 - 6 && s < PARKING_BAYS.gap1 + 6;
-      if (inGap || rng() < 0.3) continue;
-      place(s, rng() < 0.3 ? 'suv' : rng() < 0.5 ? 'hatch' : 'sedan', colors[Math.floor(rng() * colors.length)]);
+    for (let s = PARKING_BAYS.s0; s <= PARKING_BAYS.s1; s += 6.5) {
+      const inGap = s > PARKING_BAYS.gap0 - 7 && s < PARKING_BAYS.gap1 + 7;
+      if (!inGap && rng() < 0.8) place(s);
     }
-    place(PARKING_BAYS.gap0 - 3.2, 'sedan', 0xb8434e);
-    place(PARKING_BAYS.gap1 + 3.2, 'sedan', 0x3a5f8a);
+    place(PARKING_BAYS.gap0 - 3.2);
+    place(PARKING_BAYS.gap1 + 3.2);
   }
+  const parked = new ParkedCars(spots, collision);
+  group.add(parked.group);
 
   /* ---------------- transit stops: shelters + signs ---------------- */
   for (const stop of STREETCAR_STOPS) {
@@ -494,7 +486,7 @@ export function buildProps(net: RoadNetwork, collision: CollisionWorld, seed = 2
     groundMat.map!.repeat.setScalar(f > 0.5 ? 1 / 40 : 1 / 4);
   };
 
-  return { group, cones, parkedCars, setNight, setSnow };
+  return { group, cones, parked, setNight, setSnow };
 }
 
 function pathSlab(w: number, d: number): THREE.BufferGeometry {
