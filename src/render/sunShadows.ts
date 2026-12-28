@@ -1,32 +1,35 @@
 /**
- * Two-cascade sun shadows that do not shimmer.
+ * Cascaded sun shadows that do not shimmer.
  *
- * One directional light can't give both crisp contact shadows under the car
- * and the long shadows towers throw across a street 300 m away. Two lights
- * share the sun's direction and colour; each renders its own shadow map
- * fitted to a slice of the view frustum (0–SPLIT m, SPLIT–FAR m). A patched
- * light loop gives every fragment the near light below the split and the far
- * light beyond it (with a short cross-fade), so the sun is never counted twice.
+ * One directional light can't give crisp contact shadows under the car, clean
+ * eave and railing shadows on the houses beside it, and the long shadows
+ * towers throw across a street 300 m away. Three lights share the sun's
+ * direction and colour; each renders its own shadow map fitted to a slice of
+ * the view frustum. A patched light loop weights them by view depth (with a
+ * short cross-fade), so the sun is never counted twice.
  *
  * The fit uses each slice's bounding sphere (its size never changes as the
  * camera turns) and snaps the shadow camera to whole shadow-map texels, so
- * driving and turning don't make shadow edges crawl.
+ * driving and turning don't make shadow edges crawl. The outer cascades
+ * cover ground the camera crosses slowly, so they are re-rendered every few
+ * frames instead of every frame.
  */
 
 import * as THREE from 'three';
 
-/** x: split depth, y: blend width, z: unused, w: 1 = cascades active */
+/** x,y: near/mid split and blend; z,w: mid/far split and blend. A split of 0 disables the cascade beyond it. */
 export const cascadeUniforms = {
-  uSunCascade: { value: new Float32Array([60, 12, 0, 0]) },
+  uSunCascade: { value: new Float32Array([26, 6, 85, 14]) },
 };
 
 const WEIGHT_GLSL = /* glsl */ `
 uniform vec4 uSunCascade;
 float sunCascadeWeight(const in int idx, const in float viewDepth) {
-  if (uSunCascade.w < 0.5) return 1.0;
-  float wNear = 1.0 - smoothstep(uSunCascade.x - uSunCascade.y, uSunCascade.x, viewDepth);
-  if (idx == 0) return wNear;
-  if (idx == 1) return 1.0 - wNear;
+  float a = uSunCascade.x > 0.0 ? smoothstep(uSunCascade.x - uSunCascade.y, uSunCascade.x, viewDepth) : 0.0;
+  float b = uSunCascade.z > 0.0 ? smoothstep(uSunCascade.z - uSunCascade.w, uSunCascade.z, viewDepth) : 0.0;
+  if (idx == 0) return 1.0 - a;
+  if (idx == 1) return a * (1.0 - b);
+  if (idx == 2) return a * b;
   return 1.0;
 }
 `;
@@ -63,52 +66,58 @@ interface Slice {
 const UP = new THREE.Vector3(0, 1, 0);
 
 export class SunShadows {
-  /** Near cascade: also the "sun" the rest of the engine talks to. */
-  readonly near: THREE.DirectionalLight;
-  readonly far: THREE.DirectionalLight;
-  cascades = true;
-  private sliceNear: Slice = { near: 0.1, far: 60 };
-  private sliceFar: Slice = { near: 50, far: 520 };
+  /** Lights in scene order: [near (the "sun" the engine talks to), mid, far]. */
+  readonly lights: readonly THREE.DirectionalLight[];
+  /** How many cascades are drawn (1..3). */
+  count = 3;
+  private slices: Slice[] = [
+    { near: 0.1, far: 26 },
+    { near: 20, far: 85 },
+    { near: 70, far: 520 },
+  ];
+  /** Frames between re-renders of each cascade. */
+  private static readonly EVERY = [1, 2, 6];
+  private frame = 0;
+  private stale = true;
+  private readonly lastCam = new THREE.Vector3(1e9, 0, 0);
+  private readonly lastSun = new THREE.Vector3();
   private tmpC = new THREE.Vector3();
   private right = new THREE.Vector3();
   private upv = new THREE.Vector3();
   private fwd = new THREE.Vector3();
 
-  constructor(near: THREE.DirectionalLight, far: THREE.DirectionalLight) {
-    this.near = near;
-    this.far = far;
-    for (const l of [near, far]) {
+  constructor(lights: readonly THREE.DirectionalLight[]) {
+    this.lights = lights;
+    const bias = [-0.00012, -0.0002, -0.0004];
+    const normalBias = [0.012, 0.03, 0.12];
+    const radius = [2.0, 1.5, 1.2];
+    lights.forEach((l, i) => {
       l.castShadow = true;
       l.shadow.camera.near = 1;
-      l.shadow.autoUpdate = true;
-    }
-    near.shadow.bias = -0.0002;
-    near.shadow.normalBias = 0.025;
-    near.shadow.radius = 1.6;
-    far.shadow.bias = -0.0004;
-    far.shadow.normalBias = 0.12;
-    far.shadow.radius = 1.2;
+      l.shadow.autoUpdate = false;
+      l.shadow.bias = bias[i];
+      l.shadow.normalBias = normalBias[i];
+      l.shadow.radius = radius[i];
+    });
   }
 
-  configure(cascades: boolean, nearSize: number, farSize: number, split = 60): void {
-    this.cascades = cascades;
-    this.sliceNear.far = cascades ? split : 110;
-    this.sliceFar.near = split - 12;
+  /** `farSize` 0 drops the far cascade. */
+  configure(on: boolean, size: number, farSize: number): void {
+    this.count = !on ? 1 : farSize > 0 ? 3 : 2;
+    this.slices[1].far = this.count === 3 ? 85 : 130;
     const u = cascadeUniforms.uSunCascade.value;
-    u[0] = split;
-    u[1] = 12;
-    u[3] = cascades ? 1 : 0;
-    this.far.castShadow = cascades;
-    for (const [l, size] of [
-      [this.near, nearSize],
-      [this.far, farSize],
-    ] as const) {
-      if (l.shadow.mapSize.x !== size) {
+    u[0] = on ? 26 : 0;
+    u[2] = this.count === 3 ? 85 : 0;
+    this.lights.forEach((l, i) => {
+      l.castShadow = on && i < this.count;
+      const sz = i === 2 ? Math.max(512, farSize) : size;
+      if (l.shadow.mapSize.x !== sz) {
         l.shadow.map?.dispose();
         l.shadow.map = null;
-        l.shadow.mapSize.set(size, size);
+        l.shadow.mapSize.set(sz, sz);
       }
-    }
+    });
+    this.stale = true;
   }
 
   /** Bounding sphere of a frustum slice: distance of its centre along the view axis and its radius. */
@@ -128,17 +137,26 @@ export class SunShadows {
     return { c, r };
   }
 
-  /** Fit both shadow cameras to the view; call once per frame before rendering. */
+  /** Fit the shadow cameras that are due this frame; call once per frame before rendering. */
   update(camera: THREE.PerspectiveCamera, sunDir: THREE.Vector3): void {
+    this.frame++;
     camera.getWorldDirection(this.fwd);
+    const force = this.stale || camera.position.distanceToSquared(this.lastCam) > 400 || sunDir.distanceToSquared(this.lastSun) > 1e-5;
+    this.lastCam.copy(camera.position);
+    if (force) this.lastSun.copy(sunDir);
+    this.stale = false;
     // a fixed, generous fov keeps the sphere size constant while the camera zooms with speed
     const fov = Math.max(72, camera.fov);
     this.right.crossVectors(UP, sunDir);
     if (this.right.lengthSq() < 1e-8) this.right.set(1, 0, 0);
     this.right.normalize();
     this.upv.crossVectors(sunDir, this.right).normalize();
-    this.fit(this.near, this.sliceNear, camera, fov, sunDir);
-    if (this.cascades) this.fit(this.far, this.sliceFar, camera, fov, sunDir);
+    for (let i = 0; i < this.count; i++) {
+      // stagger the outer cascades so they never land on the same frame
+      if (!force && (this.frame + i * 3) % SunShadows.EVERY[i] !== 0) continue;
+      this.fit(this.lights[i], this.slices[i], camera, fov, sunDir);
+      this.lights[i].shadow.needsUpdate = true;
+    }
   }
 
   private fit(light: THREE.DirectionalLight, slice: Slice, camera: THREE.PerspectiveCamera, fov: number, sunDir: THREE.Vector3): void {

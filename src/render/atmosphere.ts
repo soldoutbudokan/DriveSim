@@ -36,6 +36,15 @@ const MS_K = 0.2;
  * pulled toward the reference with this exponent (hue is kept).
  */
 const SKY_COMPRESS = 0.42;
+/**
+ * Single scattering leaves the daytime horizon a faint aqua; many-bounce
+ * light and city aerosols make the real one a pale, slightly lilac white.
+ */
+const HORIZON_TINT = [1.12, 0.96, 1.06];
+const smooth01 = (x: number): number => {
+  const t = Math.min(1, Math.max(0, x));
+  return t * t * (3 - 2 * t);
+};
 const OZONE = [0.65e-6, 1.881e-6, 0.085e-6];
 /** Camera height used for the sky (street level plus the lake-plain elevation). */
 export const VIEW_ALT = 90;
@@ -260,7 +269,8 @@ export function skyColor(dir: V3, sunDir: V3, out: V3 = [0, 0, 0]): V3 {
   const wb = whiteBalance();
   for (let k = 0; k < 3; k++) out[k] *= wb[k];
   const f = Math.pow(Math.max(lum(out), 1e-9) / horizonReference(sunDir[1]), -SKY_COMPRESS);
-  for (let k = 0; k < 3; k++) out[k] *= f;
+  const w = Math.exp(-Math.max(d[1], 0) * 5) * smooth01((sunDir[1] - 0.05) / 0.3);
+  for (let k = 0; k < 3; k++) out[k] *= f * (1 + (HORIZON_TINT[k] - 1) * w);
   return out;
 }
 
@@ -323,6 +333,7 @@ void main() {
   vec3 L = skyRadiance(uAlt, d, sunH) * uWB;
   float Y = dot(L, vec3(0.2126, 0.7152, 0.0722));
   L *= pow(max(Y, 1e-9) / uYref, -${SKY_COMPRESS.toFixed(3)});
+  L *= mix(vec3(1.0), vec3(${HORIZON_TINT.map((v) => v.toFixed(3)).join(', ')}), exp(-max(d.y, 0.0) * 5.0) * smoothstep(0.05, 0.35, uSunDir.y));
   gl_FragColor = vec4(L, 1.0);
 }
 `;

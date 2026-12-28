@@ -38,6 +38,7 @@ export const enum Surf {
   Dark = 16,
   Lamp = 17,
   Mural = 18,
+  Shingle = 19,
 }
 
 export type V3 = [number, number, number];
@@ -128,10 +129,20 @@ export class CityBuilder {
     ny /= l;
     nz /= l;
     const base = bk.verts;
+    const seed = this.sSeed;
+    if (this.sType === Surf.GlassWin) {
+      // one seed per window: hash where the pane's bottom-left corner is, so
+      // the pieces of an arched light share a room and its neighbours differ
+      const ox = a[0] - nz * ua[0];
+      const oz = a[2] + nx * ua[0];
+      const oy = a[1] - ua[1];
+      this.sSeed = (seed + Math.round(ox * 3 + 0.137) * 73 + Math.round(oz * 3 + 0.137) * 151 + Math.round(oy + 0.137) * 37) & 255;
+    }
     this.vert(bk, a, ua, nx, ny, nz);
     this.vert(bk, b, ub, nx, ny, nz);
     this.vert(bk, c, uc, nx, ny, nz);
     this.vert(bk, d, ud, nx, ny, nz);
+    this.sSeed = seed;
     bk.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
     this.tris += 2;
   }

@@ -22,6 +22,7 @@ import { cityMaterial, cityUniforms } from './cityMaterial';
 import { buildFrontage, type District } from './mainstreet';
 import { signAtlas, SIGN_COUNT, CHINA_SIGN0 } from './signs';
 import { buildWarehouse, warehouseHeight, type WarehouseOpts } from './warehouse';
+import { buildHouse, houseSize, pickHouseVariant } from './house';
 import { buildTower, type TowerOpts } from './condo';
 
 export type FaceKind = 'queen' | 'china' | 'bathurst' | 'warehouse' | 'inst' | 'office' | 'suburban' | 'houses' | 'none';
@@ -76,9 +77,6 @@ export interface HouseSpot {
 export interface CityDeps {
   /** Paved half-width of the street nearest a point. */
   streetHalf(x: number, z: number): number;
-  /** Footprint of a house variant (frontage width, wall depth). */
-  houseSize(variant: number): { width: number; depth: number };
-  pickHouse(rng: () => number, prev: number): number;
 }
 
 export interface CityResult {
@@ -193,7 +191,7 @@ export function buildCity(collision: CollisionWorld, deps: CityDeps, seed = 77):
       }
       for (const run of runs) {
         if (run.len < 6 || run.kind === 'none') continue;
-        buildRun(b, run, rng, deps, houses, addFoot);
+        buildRun(b, run, rng, houses, addFoot);
       }
       // interior
       const ix0 = pW + depth.W + 6;
@@ -203,6 +201,11 @@ export function buildCity(collision: CollisionWorld, deps: CityDeps, seed = 77):
       buildInterior(b, plan.interior, ix0, ix1, iz0, iz1, rng, addFoot, yardTrees, c, r);
     }
   }
+  for (const h of houses) {
+    buildHouse(b, h, collision);
+    const sz = houseSize(h.variant);
+    footprints.push({ x: h.x, z: h.z, heading: h.heading, halfW: sz.width / 2, halfL: sz.depth / 2 + 1.6 });
+  }
   const mat = cityMaterial();
   b.build(mat, group);
   console.info(`DriveSim city: ${Math.round(b.tris / 1000)}k tris, ${group.children.length} meshes, ${houses.length} houses`);
@@ -211,7 +214,7 @@ export function buildCity(collision: CollisionWorld, deps: CityDeps, seed = 77):
 
 /* ------------------------------------------------------------------ */
 
-function buildRun(b: CityBuilder, run: Run, rng: () => number, deps: CityDeps, houses: HouseSpot[], addFoot: (f: Frame, s0: number, w: number, d: number) => void): void {
+function buildRun(b: CityBuilder, run: Run, rng: () => number, houses: HouseSpot[], addFoot: (f: Frame, s0: number, w: number, d: number) => void): void {
   const f = run.frame;
   switch (run.kind) {
     case 'queen':
@@ -307,8 +310,8 @@ function buildRun(b: CityBuilder, run: Run, rng: () => number, deps: CityDeps, h
       let s = 1.0;
       let prev = -1;
       while (s < run.len - 4) {
-        const v = deps.pickHouse(rng, prev);
-        const sz = deps.houseSize(v);
+        const v = pickHouseVariant(rng, prev);
+        const sz = houseSize(v);
         if (s + sz.width > run.len - 0.5) break;
         const setback = 4.0 + rng() * 2.0;
         const cx = f.x(s + sz.width / 2, -(setback + sz.depth / 2));

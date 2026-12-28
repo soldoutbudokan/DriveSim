@@ -155,7 +155,8 @@ export class PostStack {
         tMeter: { value: null },
         toneMappingExposure: { value: 1 },
         uExposure: { value: 1 },
-        uWhite: { value: new THREE.Vector3(1, 1, 1) },
+        // a touch warmer than daylight balance: open shade is lit by blue sky
+        uWhite: { value: new THREE.Vector3(1.045, 1.0, 0.93) },
         uContrast: { value: 0.12 },
         uSaturation: { value: 1.0 },
         uVignette: { value: 0.18 },
@@ -190,7 +191,7 @@ export class PostStack {
       this.gtao = null;
     }
     if (opts.bloom && !this.bloom) {
-      this.bloom = new UnrealBloomPass(new THREE.Vector2(this.width, this.height), 0.16, 0.6, 0.92);
+      this.bloom = new UnrealBloomPass(new THREE.Vector2(this.width, this.height), 0.1, 0.55, 1.0);
     } else if (!opts.bloom && this.bloom) {
       this.bloom.dispose();
       this.bloom = null;

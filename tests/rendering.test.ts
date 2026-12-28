@@ -22,7 +22,7 @@ describe('graphics resource lifecycle', () => {
     };
     const engine = Object.assign(Object.create(Engine.prototype), {
       renderer, sun: new THREE.DirectionalLight(), weather: {}, scene: new THREE.Scene(),
-      shadows: new SunShadows(new THREE.DirectionalLight(), new THREE.DirectionalLight()),
+      shadows: new SunShadows([0, 1, 2].map(() => new THREE.DirectionalLight())),
       camera: { camera: new THREE.PerspectiveCamera() }, post: null,
     }) as Engine;
     const internal = engine as unknown as { post: PostStack | null; onResize(): void };
@@ -54,7 +54,7 @@ describe('graphics resource lifecycle', () => {
     const disposed = vi.fn();
     oldTarget.addEventListener('dispose', disposed);
     const fromScene = vi.fn().mockReturnValue(nextTarget);
-    Object.assign(dome, { envTarget: oldTarget, pmrem: { fromScene }, lut: { update: vi.fn() }, clouds: { ensure: vi.fn() }, cloudNoise: { ensure: vi.fn() } });
+    Object.assign(dome, { envTarget: oldTarget, pmrem: { fromScene }, lut: { update: vi.fn() }, clouds: { ensure: vi.fn() }, cloudPano: { set: vi.fn(), update: vi.fn() } });
     const renderer = {} as THREE.WebGLRenderer;
     const sky = new SkySystem();
     expect(dome.refreshEnvironment(renderer, sky, true)).toBe(nextTarget.texture);
@@ -75,7 +75,7 @@ describe('shadow map toggling', () => {
     scene.add(new THREE.Mesh(new THREE.BoxGeometry(), mat));
     const engine = Object.assign(Object.create(Engine.prototype), {
       renderer, sun: new THREE.DirectionalLight(), weather: {}, scene,
-      shadows: new SunShadows(new THREE.DirectionalLight(), new THREE.DirectionalLight()),
+      shadows: new SunShadows([0, 1, 2].map(() => new THREE.DirectionalLight())),
       camera: { camera: new THREE.PerspectiveCamera() }, post: null,
     }) as Engine;
     const v0 = mat.version;

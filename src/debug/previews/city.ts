@@ -6,6 +6,8 @@ import { CityBuilder, Frame } from '../../world/city/builder';
 import { cityMaterial, cityUniforms } from '../../world/city/cityMaterial';
 import { buildFrontage, type District } from '../../world/city/mainstreet';
 import { signAtlas } from '../../world/city/signs';
+import { buildHouse, houseSize } from '../../world/city/house';
+import { CollisionWorld } from '../../physics/collision';
 import { mulberry32 } from '../../core/math';
 
 function street(group: THREE.Group, district: District, seed: number): void {
@@ -22,3 +24,17 @@ function street(group: THREE.Group, district: District, seed: number): void {
 
 registerPreview('queen', ({ group }) => street(group, 'queen', 7));
 registerPreview('chinatown', ({ group }) => street(group, 'chinatown', 11));
+
+registerPreview('houses', ({ group }) => {
+  studioGround(group);
+  const b = new CityBuilder();
+  const col = new CollisionWorld();
+  let x = -40;
+  [0, 4, 1, 7, 2, 5, 3].forEach((variant) => {
+    const w = houseSize(variant).width;
+    buildHouse(b, { x: x + w / 2, z: -16, heading: 0, variant }, col);
+    x += w + 1.2;
+  });
+  b.build(cityMaterial(), group);
+  console.info(`houses preview: ${b.tris} tris`);
+});

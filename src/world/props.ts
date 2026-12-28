@@ -105,17 +105,8 @@ export function buildProps(net: RoadNetwork, collision: CollisionWorld, seed = 2
   let towerIdx = 0;
 
   // the new city fabric owns every planned block; the old generators keep the rest
-  const city = buildCity(collision, {
-    streetHalf,
-    houseSize: (v) => houseVariant(v),
-    pickHouse: (r, prev) => {
-      let v = Math.floor(r() * 6);
-      if (v === prev) v = (v + 1) % 6;
-      return v;
-    },
-  });
+  const city = buildCity(collision, { streetHalf });
   group.add(city.group);
-  for (const h of city.houses) houses.push({ x: h.x, z: h.z, heading: h.heading, variant: h.variant });
   for (const t of city.yardTrees) treeSpots.push({ x: t.x, z: t.z, context: 'backyard', scale: 0.9 + rng() * 0.5 });
   const colEdgeIdx = (x: number): number => colEdges.indexOf(x);
   const rowEdgeIdx = (z: number): number => rowEdges.indexOf(z);

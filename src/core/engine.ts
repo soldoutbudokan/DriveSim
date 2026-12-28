@@ -87,8 +87,8 @@ export class Engine {
   mapMarkers: MinimapMarker[] = [];
 
   readonly sun: THREE.DirectionalLight;
-  /** Far shadow cascade: same sun, its own shadow map (see SunShadows). */
-  readonly sunFar: THREE.DirectionalLight;
+  /** Mid and far shadow cascades: same sun, their own shadow maps (see SunShadows). */
+  private readonly sunOuter: THREE.DirectionalLight[];
   readonly shadows: SunShadows;
   readonly hemi: THREE.HemisphereLight;
   readonly moon: THREE.DirectionalLight;
@@ -170,14 +170,16 @@ export class Engine {
 
     // lighting (the sky/weather system drives these per-frame)
     this.hemi = new THREE.HemisphereLight(0xbfd6ff, 0x46557093, 0.75);
-    // the two sun lights must be the only shadow-casting directional lights
+    // the three sun lights must be the only shadow-casting directional lights
     // and come first in the scene (the cascade blend keys on light index)
     this.sun = new THREE.DirectionalLight(0xffeedd, 2.6);
-    this.sunFar = new THREE.DirectionalLight(0xffeedd, 2.6);
-    this.shadows = new SunShadows(this.sun, this.sunFar);
+    this.sunOuter = [new THREE.DirectionalLight(0xffeedd, 2.6), new THREE.DirectionalLight(0xffeedd, 2.6)];
+    this.shadows = new SunShadows([this.sun, ...this.sunOuter]);
     this.moon = new THREE.DirectionalLight(0x8899ff, 0);
     this.moon.castShadow = false;
-    this.scene.add(this.sun, this.sun.target, this.sunFar, this.sunFar.target, this.hemi, this.moon, this.moon.target);
+    this.scene.add(this.sun, this.sun.target);
+    for (const l of this.sunOuter) this.scene.add(l, l.target);
+    this.scene.add(this.hemi, this.moon, this.moon.target);
     // THREE.Fog read as (haze scale height, visibility) by the atmospheric fog chunk
     this.scene.fog = new THREE.Fog(0xbfd2e8, 900, 22000);
     this.scene.background = null;
@@ -208,9 +210,12 @@ export class Engine {
 
   /** Push the sky's sun and haze colours to the far cascade and the shared fog uniforms. */
   syncAtmosphere(): void {
-    this.sunFar.color.copy(this.sun.color);
-    this.sunFar.intensity = this.shadows.cascades ? this.sun.intensity : 0;
-    this.sunFar.castShadow = this.shadows.cascades && this.sun.castShadow;
+    this.sunOuter.forEach((l, i) => {
+      const on = i + 1 < this.shadows.count;
+      l.color.copy(this.sun.color);
+      l.intensity = on ? this.sun.intensity : 0;
+      l.castShadow = on && this.sun.castShadow;
+    });
     const d = this.sky.sunDir;
     const f = fogUniforms;
     f.uFogSunDir.value[0] = d.x;
@@ -237,7 +242,7 @@ export class Engine {
     const shadowsOn = cfg.shadowMap > 0;
     const shadowsToggled = this.renderer.shadowMap.enabled !== shadowsOn;
     this.renderer.shadowMap.enabled = shadowsOn;
-    this.shadows.configure(shadowsOn && cfg.shadowFar > 0, Math.max(512, cfg.shadowMap), Math.max(512, cfg.shadowFar));
+    this.shadows.configure(shadowsOn, Math.max(512, cfg.shadowMap), cfg.shadowFar);
     if (shadowsToggled) {
       // three.js bakes USE_SHADOWMAP into each lit program when it compiles
       // and does not recompile when shadowMap.enabled changes, so without
@@ -549,13 +554,13 @@ export class Engine {
       // environment (runs in replay too — sky/weather are part of the scene)
       const v = this.vehicle;
       const wv = v.worldVel;
+      this.weather.light.copy(this.sky.palette.horizon);
       this.weather.update(dt, this.scene, v.x, v.y, v.z, wv.x, wv.z);
       this.sky.overcast = clamp01(this.weather.skyDim / 0.45);
       this.sky.update(dt, this.scene, this.sun, this.moon, this.hemi, v.x, v.z);
       this.skyDome.cloudCover = this.weather.cloudCover;
       this.skyDome.overcast = this.sky.overcast;
       const cp = this.camera.camera.position;
-      this.skyDome.pixelAngle = ((this.camera.camera.fov * Math.PI) / 180) / Math.max(1, this.renderer.domElement.height);
       this.skyDome.update(dt, cp.x, cp.y, cp.z, this.sky, this.sky.sunPos, this.sky.moonPos, (this.scene.fog as THREE.Fog).color, this.renderer);
       this.syncAtmosphere();
       const skyEnv = this.skyDome.refreshEnvironment(this.renderer, this.sky);
@@ -713,6 +718,7 @@ export class Engine {
     if (this.post) {
       this.post.exposure = this.exposure;
       this.post.toneMap = this.toneMap;
+      this.post.meter.maxGain = 4.2 - 2.5 * this.sky.nightFactor;
       this.post.render(this.renderer, this.camera.camera, dt);
     } else {
       this.renderer.render(this.scene, this.camera.camera);

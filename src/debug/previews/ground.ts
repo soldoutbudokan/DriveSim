@@ -18,3 +18,5 @@ export function studioGround(group: THREE.Group): void {
 }
 
 registerPreview('empty', ({ group }) => studioGround(group));
+
+registerPreview('sky', ({ group }) => studioGround(group));

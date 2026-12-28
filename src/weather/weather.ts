@@ -29,7 +29,7 @@ const PROFILES: Record<WeatherKind, WeatherProfile> = {
   snow: { grip: 0.52, fogNear: 700, fogFar: 900, rainAudio: 0.25, particles: 'snow', skyDim: 0.35, cloud: 0.92, wet: 0.3, snow: 1 },
 };
 
-const RAIN_COUNT = 1800;
+const RAIN_COUNT = 5200;
 
 let flakeTex: THREE.CanvasTexture | null = null;
 function flakeSprite(): THREE.CanvasTexture {
@@ -48,7 +48,7 @@ function flakeSprite(): THREE.CanvasTexture {
   return flakeTex;
 }
 const SNOW_COUNT = 1100;
-const BOX = { w: 90, h: 40, d: 90 };
+const BOX = { w: 60, h: 26, d: 60 };
 
 export class WeatherSystem {
   kind: WeatherKind = 'clear';
@@ -72,6 +72,8 @@ export class WeatherSystem {
   private rainVel: Float32Array;
   private snowPhase: Float32Array;
   particleScale = 1;
+  /** Sky radiance the drops and flakes scatter (set by the engine each frame). */
+  readonly light = new THREE.Color(0.5, 0.55, 0.6);
 
   constructor(scene: THREE.Scene) {
     // rain: short vertical streaks (line segments) falling through a box around the player
@@ -86,7 +88,7 @@ export class WeatherSystem {
       rp[i * 6 + 1] = y;
       rp[i * 6 + 2] = z;
       rp[i * 6 + 3] = x;
-      rp[i * 6 + 4] = y + 0.45;
+      rp[i * 6 + 4] = y + 0.75;
       rp[i * 6 + 5] = z;
       this.rainVel[i] = 22 + Math.random() * 10;
     }
@@ -153,7 +155,9 @@ export class WeatherSystem {
     // --- particles around the player ---------------------------------
     const rainOn = this.to.particles === 'rain' ? this.blend : this.from.particles === 'rain' ? 1 - this.blend : 0;
     const snowOn = this.to.particles === 'snow' ? this.blend : this.from.particles === 'snow' ? 1 - this.blend : 0;
-    (this.rain.material as THREE.LineBasicMaterial).opacity = rainOn * 0.55;
+    const rainMat = this.rain.material as THREE.LineBasicMaterial;
+    rainMat.opacity = rainOn * 0.3;
+    rainMat.color.copy(this.light).multiplyScalar(1.5);
     (this.snow.material as THREE.PointsMaterial).opacity = snowOn * 0.9;
     this.rain.visible = rainOn > 0.01;
     this.snow.visible = snowOn > 0.01;
@@ -175,7 +179,7 @@ export class WeatherSystem {
           arr[i * 6 + 1] = y;
           arr[i * 6 + 2] = z;
           arr[i * 6 + 3] = x - vx * 0.02;
-          arr[i * 6 + 4] = y + 0.45;
+          arr[i * 6 + 4] = y + 0.75;
           arr[i * 6 + 5] = z - vz * 0.02;
         }
       }

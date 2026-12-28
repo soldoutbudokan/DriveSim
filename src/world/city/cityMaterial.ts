@@ -462,9 +462,8 @@ CitySurf evalCity(vec2 uv, vec2 duvx, vec2 duvy, float fw, out vec2 dh) {
     vec3 rdW = -V;
     vec3 rd = vec3(dot(rdW, T), rdW.y, dot(rdW, -N));
     vec2 size = vec2(p1, p2) * 0.025;
-    // stable per-window seed from the glass origin
-    vec3 org = wp - T * uv.x - vec3(0.0, uv.y, 0.0);
-    float ws = ch12(floor(org.xz * 2.0) + floor(org.y * 0.5) * 17.0 + seed);
+    // per-window seed (CityBuilder hashes the pane's position into it)
+    float ws = ch12(vec2(seed * 1.618, 4.7));
     float ws2 = ch12(vec2(ws * 91.0, seed));
     bool shop = type == 9;
     float kind = shop ? 1.0 : 0.0;
@@ -667,6 +666,21 @@ CitySurf evalCity(vec2 uv, vec2 duvx, vec2 duvy, float fw, out vec2 dh) {
     s.albedo = tint * 0.4;
     s.rough = 0.3;
     s.emit = tint * uCityNight * 6.0;
+  } else if (type == 19) {
+    // asphalt shingles: 5 5/8" exposure, three tabs to a metre strip
+    float row = floor(uv.y / 0.143);
+    float fy = fract(uv.y / 0.143);
+    float tx = uv.x / 0.305 + mod(row, 2.0) * 0.5 + 0.13 * ch12(vec2(row, seed));
+    float detail = 1.0 - smoothstep(0.03, 0.09, fw);
+    float r = ch12(vec2(floor(tx), row) + seed);
+    float gap = 1.0 - smoothstep(0.0, 0.05 + fw * 3.0, min(fract(tx), 1.0 - fract(tx)));
+    float butt = 1.0 - smoothstep(0.0, 0.12 + fw * 6.0, fy);
+    s.albedo = tint * (0.82 + 0.36 * mix(0.5, r, detail)) * (0.85 + 0.3 * macro);
+    s.albedo *= 1.0 - detail * max(gap * 0.35, butt * 0.45);
+    s.albedo *= 0.9 + 0.2 * cnoise(uv * 160.0) * detail + 0.1 * (1.0 - detail);
+    dh = vec2(fract((uv.y + duvx.y) / 0.143) - fy, fract((uv.y + duvy.y) / 0.143) - fy);
+    dh = abs(dh.x) + abs(dh.y) > 0.9 ? vec2(0.0) : dh * -0.006 * detail;
+    s.rough = 0.94;
   }
   // grime at grade and a damp band at the foot of walls
   float foot = 1.0 - smoothstep(0.0, 0.7, wp.y);

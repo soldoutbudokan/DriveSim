@@ -24,7 +24,7 @@ import type { SkySystem } from './sky';
 import { SUN_E } from './sky';
 import { SkyLut, SKY_LUT_MAPPING_GLSL } from '../render/atmosphere';
 import { CloudMap, CLOUD_TILE_KM } from '../render/cloudMap';
-import { CloudNoise } from '../render/cloudNoise';
+import { CloudPanorama, CLOUD_PANO_UV_GLSL } from '../render/cloudPanorama';
 
 const VERT = /* glsl */ `
 varying vec3 vDir;
@@ -60,16 +60,8 @@ uniform vec3 uGround;
 uniform float uTime;
 uniform float uEnvPass;
 uniform sampler2D uCloudMap;
-uniform highp sampler3D uCloudNoise;
-uniform float uCamY;
-uniform float uPixelAngle;
-const float CLOUD_BASE = 1450.0;
-const float CLOUD_TOP = 2650.0;
-// shape noise tiles every 2.6 km, erosion detail every 520 m (64 voxels)
-const float SHAPE_TILE = 2600.0;
-const float DETAIL_TILE = 520.0;
-// extinction of dense cumulus, per metre
-const float SIGMA = 0.07;
+uniform sampler2D uCloudPano;
+${CLOUD_PANO_UV_GLSL}
 const float CLOUD_TILE = ${(CLOUD_TILE_KM * 1000).toFixed(1)};
 const float CLOUD_TEXEL = ${((CLOUD_TILE_KM * 1000) / 1024).toFixed(2)};
 
@@ -94,63 +86,6 @@ vec3 hash33(vec3 p3) {
   return fract((p3.xxy + p3.yxx) * p3.zyx);
 }
 float remap(float v, float a, float b, float c, float d) { return c + (v - a) / (b - a) * (d - c); }
-
-// weather coverage 0..1 of the cumulus field at a point (metres, wind-moved);
-// soft-edged, so the 3D noise (not the map) shapes each cloud's outline
-float cloudCover(vec2 xz, float lod) {
-  vec2 uv = xz / (CLOUD_TILE * 1.45);
-  vec4 m = textureLod(uCloudMap, uv, lod);
-  float v = m.r * 0.9 + (m.b - 0.5) * 1.1 + (m.g - 0.5) * 0.16;
-  float th = mix(1.3, 0.25, uCloudCover);
-  return smoothstep(th - 0.3, th + 0.45, v);
-}
-
-// Cumulus density at p (Nubis-style): the weather map says where clouds are
-// and how tall; Perlin-Worley noise gives the lobed shape, narrowing with
-// height into domes over flat bases; Worley fBm erodes it — a little at the
-// base, cauliflower billows on the flanks and top.
-float cloudDensity(vec3 p, float lod, bool detail) {
-  float f = (p.y - CLOUD_BASE) / (CLOUD_TOP - CLOUD_BASE);
-  if (f < 0.0 || f > 1.0) return 0.0;
-  float wc = cloudCover(p.xz, lod);
-  if (wc <= 0.0) return 0.0;
-  float topH = 0.18 + 0.82 * wc * wc;
-  float hf = f / topH;
-  if (hf >= 1.0) return 0.0;
-  float prof = smoothstep(0.0, 0.035 / topH, hf) * (1.0 - smoothstep(0.25, 1.0, hf));
-  vec4 n = textureLod(uCloudNoise, p / vec3(SHAPE_TILE, SHAPE_TILE * 0.6, SHAPE_TILE), lod * 0.6);
-  float lowF = n.g * 0.625 + n.b * 0.25 + n.a * 0.125;
-  float shape = remap(n.r, lowF - 1.0, 1.0, 0.0, 1.0);
-  float base = clamp(remap(shape * prof, 1.0 - wc * 0.8, 1.0, 0.0, 1.0), 0.0, 1.0);
-  if (!detail || base <= 0.0) return base;
-  vec3 dn = textureLod(uCloudNoise, p / DETAIL_TILE + vec3(0.0, 0.31, 0.0), lod * 0.6).gba;
-  float hfn = dn.x * 0.625 + dn.y * 0.25 + dn.z * 0.125;
-  hfn = mix(1.0 - hfn, hfn, clamp(hf * 5.0, 0.0, 1.0));
-  float ero = mix(0.14, 0.5, clamp(hf * 3.0, 0.0, 1.0));
-  return clamp(remap(base, hfn * ero, 1.0, 0.0, 1.0), 0.0, 1.0);
-}
-
-// conservative "might there be cloud here" test for the coarse steps: the
-// shape before erosion, with a margin so thin edges are not stepped over
-bool cloudNear(vec3 p, float lod) {
-  float f = (p.y - CLOUD_BASE) / (CLOUD_TOP - CLOUD_BASE);
-  if (f < 0.0 || f > 1.0) return false;
-  float wc = cloudCover(p.xz, lod);
-  if (wc <= 0.0) return false;
-  float topH = 0.18 + 0.82 * wc * wc;
-  float hf = f / topH;
-  if (hf >= 1.0) return false;
-  float prof = smoothstep(0.0, 0.035 / topH, hf) * (1.0 - smoothstep(0.25, 1.0, hf));
-  vec4 n = textureLod(uCloudNoise, p / vec3(SHAPE_TILE, SHAPE_TILE * 0.6, SHAPE_TILE), lod * 0.6 + 1.0);
-  float lowF = n.g * 0.625 + n.b * 0.25 + n.a * 0.125;
-  float shape = remap(n.r, lowF - 1.0, 1.0, 0.0, 1.0);
-  return shape * prof > 1.0 - wc * 0.8 - 0.12;
-}
-
-float hg(float mu, float g) {
-  float g2 = g * g;
-  return (1.0 - g2) / pow(max(1.0 + g2 - 2.0 * g * mu, 1e-4), 1.5);
-}
 
 vec3 hazeColor(vec3 d) {
   vec2 sh = uSunDir.xz;
@@ -208,84 +143,17 @@ void main() {
     sky += vec3(0.75, 0.8, 0.9) * (mdisc * 0.9 + mglow) * uNight * (1.0 - uOvercast * 0.9);
   }
 
-  // --- cumulus: ray-marched volume between 1.45 and 2.65 km ---
-  if (y > 0.008) {
-    vec3 zen = texture2D(uSkyLut, vec2(0.5, 1.0)).rgb * uSkyScale;
-    vec3 wind = vec3(uCloudOffset.x, 0.0, uCloudOffset.y) * (CLOUD_TILE * 1.45);
-    vec3 cam = vec3(uCamXZ.x, uCamY, uCamXZ.y) + wind;
-    float tB = (CLOUD_BASE - uCamY) / y;
-    float tT = min((CLOUD_TOP - uCamY) / y, tB + 9000.0);
-    float trans = 1.0;
-    vec3 acc = vec3(0.0);
-    float tW = 0.0;
-    float wSum = 0.0;
-    if (tB < 50000.0) {
-      // coarse steps through clear air; on entering a cloud, back up and
-      // march it in fine steps (so edges stay soft instead of banding)
-      float span = tT - tB;
-      float dtC = span / (uEnvPass > 0.5 ? 12.0 : 28.0);
-      float dtF = clamp(span / 90.0, 14.0, 60.0) * (uEnvPass > 0.5 ? 3.0 : 1.0);
-      float jit = hash12(floor(gl_FragCoord.xy));
-      // phase: forward lobe for silver linings, back lobe for sunlit faces
-      float ph0 = mix(hg(mu, 0.7), hg(mu, -0.25), 0.45);
-      float ph1 = mix(hg(mu, 0.35), hg(mu, -0.12), 0.45);
-      float ph2 = mix(hg(mu, 0.17), hg(mu, -0.06), 0.45);
-      vec3 sunL = uSunLight * 0.3;
-      vec3 ambTop = zen * 1.05 + uNightHorizon * 1.6 * uNightSky;
-      vec3 ambBot = zen * 0.3 + uGround * 0.55 + uNightHorizon * 1.2 * uNightSky;
-      float lod = clamp(log2(max(tB * uPixelAngle / max(y, 0.05), 1.0) / (SHAPE_TILE / 64.0)) + 1.0, 0.0, 5.0);
-      float t = tB + jit * dtC;
-      float fine = 0.0;
-      for (int i = 0; i < 110; i++) {
-        if (t > tT) break;
-        vec3 p = cam + d * t;
-        if (fine <= 0.0) {
-          // cheap probe: shape only
-          if (cloudNear(p, lod)) {
-            fine = 30.0;
-            t = max(tB, t - dtC) + jit * dtF;
-          } else t += dtC;
-          continue;
-        }
-        float dens = cloudDensity(p, lod, true);
-        if (dens < 0.004) {
-          fine -= 1.0;
-          t += dtF;
-          continue;
-        }
-        fine = 30.0;
-        // optical depth toward the sun: four taps, widening
-        float od = cloudDensity(p + uSunDir * 9.0, lod, true) * 16.0;
-        od += cloudDensity(p + uSunDir * 30.0, lod + 0.5, false) * 40.0;
-        od += cloudDensity(p + uSunDir * 95.0, lod + 0.5, false) * 85.0;
-        od += cloudDensity(p + uSunDir * 210.0, lod + 1.0, false) * 150.0;
-        od += cloudDensity(p + uSunDir * 420.0, lod + 1.5, false) * 270.0;
-        od *= SIGMA;
-        // multiple scattering as three octaves (Wrenninge)
-        float sc = exp(-od) * ph0 + 0.5 * exp(-od * 0.35) * ph1 + 0.25 * exp(-od * 0.12) * ph2;
-        // powder: thin edges facing away from the sun scatter less back at you
-        sc *= mix(1.0, 1.0 - exp(-dens * 6.0), 0.6 * (1.0 - max(mu, 0.0)));
-        float f = (p.y - CLOUD_BASE) / (CLOUD_TOP - CLOUD_BASE);
-        vec3 amb = mix(ambBot, ambTop, smoothstep(0.0, 0.7, f)) * (0.6 + 0.4 * exp(-od * 0.2));
-        vec3 src = sunL * sc + amb;
-        float Ts = exp(-dens * SIGMA * dtF);
-        float a = trans * (1.0 - Ts);
-        acc += a * src;
-        tW += a * t;
-        wSum += a;
-        trans *= Ts;
-        if (trans < 0.02) break;
-        t += dtF;
-      }
-    }
-    float alpha = 1.0 - trans;
+  // --- cumulus and cirrus: read from the panorama (render/cloudPanorama.ts) ---
+  if (y > 0.004) {
+    vec4 cl = texture2D(uCloudPano, cloudPanoUv(d));
+    float alpha = 1.0 - cl.a;
     if (alpha > 0.001) {
-      vec3 cc = acc / alpha;
+      vec3 cc = cl.rgb / alpha;
       cc = mix(cc, vec3(0.80, 0.83, 0.86) * skyLum * 0.6, clamp(uOvercast * 1.3, 0.0, 1.0));
-      float tm = tW / max(wSum, 1e-5);
-      float ap = 1.0 - exp(-tm / 19000.0);
-      cc = mix(cc, sky, ap * 0.9);
-      alpha *= smoothstep(0.008, 0.045, y) * (1.0 - smoothstep(32000.0, 50000.0, tm));
+      // aerial perspective: distance to the layer grows as the view drops
+      float tm = 1750.0 / max(y, 0.02);
+      cc = mix(cc, sky, (1.0 - exp(-tm / 19000.0)) * 0.9);
+      alpha *= smoothstep(0.01, 0.05, y);
       sky = mix(sky, cc, alpha);
     }
     // overcast / fog / rain: a closed stratus deck with gentle texture
@@ -314,9 +182,7 @@ export class SkyDome {
   readonly material: THREE.ShaderMaterial;
   readonly lut = new SkyLut();
   readonly clouds = new CloudMap();
-  readonly cloudNoise = new CloudNoise();
-  /** Radians per screen pixel of the main camera (cloud texture LOD). */
-  pixelAngle = 0.0012;
+  readonly cloudPano = new CloudPanorama(this.lut.target.texture, this.clouds.target.texture);
   private envScene = new THREE.Scene();
   private envMesh: THREE.Mesh;
   private envMaterial: THREE.ShaderMaterial;
@@ -353,9 +219,7 @@ export class SkyDome {
       uTime: { value: 0 },
       uEnvPass: { value: 0 },
       uCloudMap: { value: this.clouds.target.texture },
-      uCloudNoise: { value: this.cloudNoise.texture },
-      uCamY: { value: 2 },
-      uPixelAngle: { value: 0.0012 },
+      uCloudPano: { value: null as THREE.Texture | null },
     };
     this.material = new THREE.ShaderMaterial({
       vertexShader: VERT,
@@ -381,7 +245,7 @@ export class SkyDome {
       depthWrite: false,
       depthTest: true,
       fog: false,
-      uniforms: { ...uniforms, uEnvPass: { value: 1 }, uPixelAngle: { value: 0.02 } },
+      uniforms: { ...uniforms, uEnvPass: { value: 1 } },
     });
     this.envMesh = new THREE.Mesh(geo, this.envMaterial);
     this.envMesh.scale.setScalar(40);
@@ -413,13 +277,26 @@ export class SkyDome {
     this.cloudOffset.x -= dt * (8 / (CLOUD_TILE_KM * 1000));
     this.cloudOffset.y += dt * (2 / (CLOUD_TILE_KM * 1000));
     this.camXZ.set(camX, camZ);
-    u.uCamY.value = camY;
-    u.uPixelAngle.value = this.pixelAngle;
     if (renderer) {
       this.clouds.ensure(renderer);
-      this.cloudNoise.ensure(renderer);
       this.lut.update(renderer, sky.sunDir);
+      this.syncPano(sky);
+      u.uCloudPano.value = this.cloudPano.update(renderer);
     }
+  }
+
+  private syncPano(sky: SkySystem): void {
+    this.cloudPano.set({
+      sunDir: sky.sunDir,
+      sunLight: sky.sunLight,
+      skyScale: sky.skyScale,
+      nightSky: sky.nightSky,
+      cover: this.cloudCover,
+      ground: this.material.uniforms.uGround.value as THREE.Color,
+      nightHorizon: this.material.uniforms.uNightHorizon.value as THREE.Color,
+      offset: this.cloudOffset,
+      cam: this.camXZ,
+    });
   }
 
   /**
@@ -436,7 +313,8 @@ export class SkyDome {
     if (!force && this.envTarget && !moved) return this.envTarget.texture;
     this.lut.update(renderer, sky.sunDir, force);
     this.clouds.ensure(renderer);
-    this.cloudNoise.ensure(renderer);
+    this.syncPano(sky);
+    this.material.uniforms.uCloudPano.value = this.cloudPano.update(renderer);
     this.envMesh.position.set(0, 0, 0);
     this.pmrem ??= new THREE.PMREMGenerator(renderer);
     const prev = this.envTarget;

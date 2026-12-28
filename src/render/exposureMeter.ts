@@ -94,6 +94,11 @@ export class ExposureMeter {
     this.fresh = true;
   }
 
+  /** Highest gain the meter may apply: lower at night, so night stays night. */
+  set maxGain(v: number) {
+    (this.adapt.uniforms.uRange.value as THREE.Vector2).y = v;
+  }
+
   update(renderer: THREE.WebGLRenderer, src: THREE.Texture, dt: number): THREE.Texture {
     this.reduce.uniforms.tSrc.value = src;
     this.quad.material = this.reduce;
