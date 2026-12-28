@@ -11,6 +11,7 @@ import { clamp, clamp01, damp, headingForward, type V2 } from './math';
 import { AutoQuality, TIERS, renderPixelRatio, type Tier } from './quality';
 import { cityUniforms } from '../world/city/cityMaterial';
 import { Cockpit, DRIVER_EYE } from '../vehicle/cockpit';
+import { WetMirror } from '../render/wetMirror';
 import { fogUniforms } from '../render/atmoFog';
 import { SunShadows } from '../render/sunShadows';
 import { PostStack, type ToneMap } from '../render/postStack';
@@ -148,6 +149,7 @@ export class Engine {
   private mirrorViewT = 0;
   private cockpit!: Cockpit;
   private cockpitOn = false;
+  private readonly wetMirror = new WetMirror();
   private readonly eye = new THREE.Vector3();
   private rearCam: THREE.PerspectiveCamera;
   private clockPrev = 0;
@@ -332,6 +334,7 @@ export class Engine {
   private setCockpitView(on: boolean): void {
     if (on === this.cockpitOn) return;
     this.cockpitOn = on;
+    document.getElementById('ui')?.classList.toggle('in-cockpit', on);
     this.cockpit.group.visible = on;
     this.playerVisual.root.traverse((o) => {
       if (o.name === 'cabin-hidden') o.visible = !on;
@@ -761,6 +764,10 @@ export class Engine {
     }
 
     if (inCar) this.cockpit.renderMirrors(this.renderer, this.scene, this.playerVisual.root);
+    // wet pavement mirrors the street (skipped on the two lower tiers)
+    if (this.weather.wetness > 0.3 && this.post && (this.tier === 'high' || this.tier === 'ultra') && this.camera.mode !== 'top') {
+      this.wetMirror.render(this.renderer, this.scene, this.camera.camera, v.y, [this.cockpit.group]);
+    } else this.wetMirror.off();
     // main render (HDR post stack except on the lowest tier)
     this.renderer.setScissorTest(false);
     this.renderer.toneMappingExposure = this.exposure;

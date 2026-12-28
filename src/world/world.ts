@@ -18,6 +18,7 @@ import { junctionPaved } from './road/layout';
 import { ROAD_CANYON_AMBIENT } from './road/surfaces';
 import { SignalSystem, type LightState } from './signals';
 import { buildProps, type PropsResult } from './props';
+import { ExpressTraffic, expressNetwork } from './express';
 import { buildFarCity, type FarCityHandle } from './landmarks';
 
 export interface ManeuverSpot {
@@ -48,6 +49,8 @@ export class CityWorld implements WorldBase {
   private roads: RoadGroup;
   /** Lake, islands, CN Tower, skyline, backdrop city and 401 dressing. */
   private far: FarCityHandle;
+  private expressRoads: RoadGroup;
+  private express: ExpressTraffic;
   readonly zones: ZoneDef[] = ZONES;
 
   constructor() {
@@ -63,7 +66,13 @@ export class CityWorld implements WorldBase {
     const t3 = performance.now();
     this.props = buildProps(this.net, this.collision);
     this.group.add(this.props.group);
-    this.far = buildFarCity(this.net);
+    // the 401 express lanes: scenery with its own private road network
+    const express = expressNetwork();
+    this.expressRoads = buildRoadGeometry(express);
+    this.group.add(this.expressRoads);
+    this.express = new ExpressTraffic();
+    this.group.add(this.express.group);
+    this.far = buildFarCity(this.net, express);
     this.group.add(this.far.group);
     const t4 = performance.now();
     console.info(`DriveSim world built in ${Math.round(t4 - t0)} ms (network ${Math.round(t1 - t0)}, roads ${Math.round(t2 - t1)}, signals ${Math.round(t3 - t2)}, props ${Math.round(t4 - t3)})`);
@@ -168,6 +177,7 @@ export class CityWorld implements WorldBase {
   setNight(f: number): void {
     this.props.setNight(f);
     this.far.setNight(f);
+    this.express.setNight(f);
   }
 
   /**
@@ -181,6 +191,7 @@ export class CityWorld implements WorldBase {
   /** Rain sheen on asphalt / paint (0..1). */
   setWetness(f: number): void {
     this.roads.setWetness?.(f);
+    this.expressRoads.setWetness?.(f);
     // rain means overcast: the lake goes from slate blue to steel grey
     this.far.setOvercast(f);
   }
@@ -189,14 +200,17 @@ export class CityWorld implements WorldBase {
   setSnow(f: number): void {
     this.props.setSnow(f);
     this.roads.setSnow?.(f);
+    this.expressRoads.setSnow?.(f);
   }
 
   viewFrom(x: number, z: number): void {
     this.props.parked.update(x, z);
+    this.express.view(x, z);
   }
 
   update(dt: number, simTime: number): void {
     this.signals.update(simTime);
+    this.express.update(dt);
     this.signals.setPxoActive(this.pxo.active);
     for (const cone of this.props.cones) {
       if (cone.knocked && cone.t < 1) {

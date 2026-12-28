@@ -1,0 +1,315 @@
+/**
+ * The 401 express lanes. The drivable eastbound and westbound roadways are
+ * the collectors; between them run five express lanes each way with their own
+ * traffic, which is what makes the corridor read as the 401 and not a country
+ * freeway. The road itself comes from the same builder as every other road,
+ * fed with a private two-road network, so nothing here is drivable and no AI
+ * driver, map or lane query ever sees it.
+ */
+
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { bezier, mulberry32 } from '../core/math';
+import { RoadNetwork, type EdgeDef, type NodeDef } from './network';
+import { ParkedCars, type Car } from './parkedCars';
+
+const ZE = -492;
+const ZW = -588;
+const X = 840;
+const APEX = 921;
+const LANES = 5;
+const LANE = 3.7;
+
+const LOOP_E = bezier({ x: X, z: ZE }, { x: APEX, z: ZE }, { x: APEX, z: -540 }, 14).concat(bezier({ x: APEX, z: -540 }, { x: APEX, z: ZW }, { x: X, z: ZW }, 14).slice(1));
+const LOOP_W = bezier({ x: -X, z: ZW }, { x: -APEX, z: ZW }, { x: -APEX, z: -540 }, 14).concat(bezier({ x: -APEX, z: -540 }, { x: -APEX, z: ZE }, { x: -X, z: ZE }, 14).slice(1));
+
+export function expressNetwork(): RoadNetwork {
+  const none = { control: 'none' as const, noCrosswalk: true };
+  const nodes: NodeDef[] = [
+    { id: 'XE1', x: -X, z: ZE, ...none },
+    { id: 'XE2', x: X, z: ZE, ...none },
+    { id: 'XW1', x: X, z: ZW, ...none },
+    { id: 'XW2', x: -X, z: ZW, ...none },
+  ];
+  const road = { lanesF: LANES, lanesB: 0, limit: 100, kind: 'highway' as const, area: 'Highway 401' };
+  const edges: EdgeDef[] = [
+    { id: 'xE', from: 'XE1', to: 'XE2', name: 'Highway 401 EXPRESS EAST', ...road },
+    { id: 'xLoopE', from: 'XE2', to: 'XW1', name: 'Highway 401', ...road, via: LOOP_E.slice(1, -1) },
+    { id: 'xW', from: 'XW1', to: 'XW2', name: 'Highway 401 EXPRESS WEST', ...road },
+    { id: 'xLoopW', from: 'XW2', to: 'XE1', name: 'Highway 401', ...road, via: LOOP_W.slice(1, -1) },
+  ];
+  return new RoadNetwork(nodes, edges);
+}
+
+/* ---------------- a closed track for the traffic ---------------- */
+
+interface Track {
+  x: Float32Array;
+  z: Float32Array;
+  h: Float32Array;
+  n: number;
+  len: number;
+}
+const STEP = 4;
+
+function track(): Track {
+  const pts = [{ x: -X, z: ZE }, { x: X, z: ZE }, ...LOOP_E.slice(1), { x: -X, z: ZW }, ...LOOP_W.slice(1, -1)];
+  const cum = [0];
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    cum.push(cum[i] + Math.hypot(b.x - a.x, b.z - a.z));
+  }
+  const len = cum[pts.length];
+  const n = Math.floor(len / STEP);
+  const t: Track = { x: new Float32Array(n), z: new Float32Array(n), h: new Float32Array(n), n, len };
+  let k = 0;
+  for (let i = 0; i < n; i++) {
+    const s = (i / n) * len;
+    while (cum[k + 1] < s) k++;
+    const a = pts[k];
+    const b = pts[(k + 1) % pts.length];
+    const f = (s - cum[k]) / (cum[k + 1] - cum[k]);
+    t.x[i] = a.x + (b.x - a.x) * f;
+    t.z[i] = a.z + (b.z - a.z) * f;
+  }
+  for (let i = 0; i < n; i++) {
+    const a = (i + n - 1) % n;
+    const b = (i + 1) % n;
+    t.h[i] = Math.atan2(t.x[b] - t.x[a], t.z[b] - t.z[a]);
+  }
+  return t;
+}
+
+/* ---------------- tractor-trailers ---------------- */
+
+function box(w: number, h: number, l: number, x: number, y: number, z: number, c: number): THREE.BufferGeometry {
+  const g = new THREE.BoxGeometry(w, h, l).translate(x, y, z).toNonIndexed();
+  return tint(g, c);
+}
+function tint(g: THREE.BufferGeometry, c: number): THREE.BufferGeometry {
+  const col = new THREE.Color(c);
+  const n = g.getAttribute('position').count;
+  const a = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) col.toArray(a, i * 3);
+  g.setAttribute('color', new THREE.BufferAttribute(a, 3));
+  g.deleteAttribute('uv');
+  return g;
+}
+
+/** 53-foot dry van behind a sleeper tractor; +z forward, cab tinted per instance. */
+function rig(): { cab: THREE.BufferGeometry; rest: THREE.BufferGeometry } {
+  const cab: THREE.BufferGeometry[] = [];
+  const rest: THREE.BufferGeometry[] = [];
+  // aero sleeper cab as a lofted profile (side view extruded, corners pulled in)
+  const prof: Array<[number, number]> = [
+    [6.1, 0.55], [10.9, 0.5], [11.15, 0.7], [11.1, 1.55], [10.6, 1.85], [9.3, 2.05], [8.55, 3.05], [7.9, 3.75], [6.1, 4.0],
+  ];
+  const sh = new THREE.Shape(prof.map(([z, y]) => new THREE.Vector2(z, y)));
+  const body = new THREE.ExtrudeGeometry(sh, { depth: 2.1, bevelEnabled: true, bevelSize: 0.16, bevelThickness: 0.2, bevelSegments: 2, steps: 1 });
+  body.translate(0, 0, -1.05).rotateY(-Math.PI / 2);
+  cab.push(tint(body.index ? body.toNonIndexed() : body, 0xffffff));
+  const glass = 0x0a0d10;
+  // windshield and side glass sit just proud of the shell
+  const ws = new THREE.PlaneGeometry(2.0, 1.12).rotateX(-0.64).translate(0, 2.62, 9.14).toNonIndexed();
+  rest.push(tint(ws, glass));
+  for (const s of [1, -1]) {
+    rest.push(box(0.03, 0.72, 1.15, s * 1.255, 2.35, 8.25, glass));
+    rest.push(box(0.2, 0.55, 0.12, s * 1.55, 2.3, 9.05, 0x101112));
+    rest.push(box(0.36, 0.22, 0.1, s * 0.98, 1.15, 11.2, 0xe8eef2));
+    rest.push(box(0.12, 0.14, 0.03, s * 0.95, 1.0, -8.08, 0x9a0c0c));
+    rest.push(box(0.03, 0.62, 5.2, s * 1.24, 0.72, 0.4, 0xc9ccce)); // aero skirt
+  }
+  rest.push(box(1.3, 0.75, 0.06, 0, 1.05, 11.24, 0x17191b)); // grille
+  rest.push(box(2.5, 0.28, 0.3, 0, 0.5, 11.05, 0x2a2c2e)); // bumper
+  // trailer
+  rest.push(box(2.6, 2.78, 13.7, 0, 2.62, -1.2, 0xe4e5e3));
+  rest.push(box(2.62, 0.14, 13.72, 0, 1.2, -1.2, 0x8f9496));
+  rest.push(box(2.62, 0.1, 13.72, 0, 4.0, -1.2, 0xa9adaf));
+  for (let z = -7.4; z < 5.4; z += 1.22) for (const s of [1, -1]) rest.push(box(0.02, 2.6, 0.05, s * 1.31, 2.62, z, 0xcfd1d0));
+  for (const x of [-0.65, 0, 0.65]) rest.push(box(0.04, 2.5, 0.03, x, 2.6, -8.06, 0x9fa3a5));
+  rest.push(box(2.3, 0.08, 0.08, 0, 0.55, -7.95, 0xb02020));
+  rest.push(box(1.0, 0.25, 15.5, 0, 0.98, 1.2, 0x15161a));
+  for (const z of [-6.6, -5.3, 5.2, 6.5, 9.9])
+    for (const s of [1, -1]) {
+      const w = new THREE.CylinderGeometry(0.5, 0.5, z > 9 ? 0.32 : 0.62, 14).rotateZ(Math.PI / 2).translate(s * (z > 9 ? 1.08 : 0.95), 0.5, z);
+      rest.push(tint(w.toNonIndexed(), 0x101011));
+      const hub = new THREE.CylinderGeometry(0.27, 0.27, 0.02, 10).rotateZ(Math.PI / 2).translate(s * 1.265, 0.5, z);
+      rest.push(tint(hub.toNonIndexed(), 0xa4a8aa));
+    }
+  return { cab: mergeGeometries(cab)!, rest: mergeGeometries(rest)! };
+}
+
+/* ---------------- the fleet ---------------- */
+
+interface Mover {
+  car: Car | null;
+  s: number;
+  v: number;
+  lat: number;
+  half: number;
+  truck: number;
+  lampY: number;
+}
+
+export class ExpressTraffic {
+  readonly group = new THREE.Group();
+  private readonly t = track();
+  private readonly movers: Mover[] = [];
+  private readonly cars: ParkedCars;
+  private readonly cab: THREE.InstancedMesh;
+  private readonly rest: THREE.InstancedMesh;
+  private readonly lamps: THREE.InstancedMesh;
+  private readonly lampMat: THREE.ShaderMaterial;
+  private readonly m = new THREE.Matrix4();
+  private readonly q = new THREE.Quaternion();
+  private readonly one = new THREE.Vector3(1, 1, 1);
+  private readonly p = new THREE.Vector3();
+  private readonly up = new THREE.Vector3(0, 1, 0);
+  private night = 0;
+
+  constructor(seed = 8121) {
+    const rng = mulberry32(seed);
+    this.group.name = 'express-traffic';
+    const len = this.t.len;
+    let trucks = 0;
+    // per lane (0 = right, slow), one speed per lane so nobody ever drives through anybody
+    for (let l = 0; l < LANES; l++) {
+      const v = 25.5 + l * 1.35;
+      let s = rng() * 40;
+      while (s < len - 45) {
+        const truck = l < 3 && rng() < 0.16;
+        if (truck) s += 14;
+        this.movers.push({ car: null, s, v, lat: ((LANES - 1) / 2 - l) * LANE + (rng() - 0.5) * 0.5, half: 2.3, truck: truck ? trucks++ : -1, lampY: truck ? 1.1 : 0.68 });
+        s += (truck ? 20 : 0) + 17 + -Math.log(1 - rng() * 0.97) * 26;
+      }
+    }
+    const drivers = this.movers.filter((m) => m.truck < 0);
+    this.cars = new ParkedCars(drivers.map(() => ({ x: 0, z: 0, heading: 0 })), null, seed);
+    this.cars.group.name = 'express-cars';
+    drivers.forEach((d, i) => {
+      d.car = this.cars.all[i];
+      d.half = d.car.len / 2;
+    });
+    this.group.add(this.cars.group);
+    const g = rig();
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0 });
+    this.cab = new THREE.InstancedMesh(g.cab, new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.4, clearcoat: 0.8, clearcoatRoughness: 0.08 }), Math.max(1, trucks));
+    this.rest = new THREE.InstancedMesh(g.rest, mat, Math.max(1, trucks));
+    const PAINT = [0xe9eaea, 0xe9eaea, 0x8d1218, 0x1b3f7a, 0x15171a, 0x2f6b3f, 0xc9a11d];
+    for (let i = 0; i < trucks; i++) this.cab.setColorAt(i, new THREE.Color(PAINT[Math.floor(rng() * PAINT.length)]));
+    for (const m of [this.cab, this.rest]) {
+      m.castShadow = m.receiveShadow = true;
+      m.frustumCulled = false;
+      this.group.add(m);
+    }
+    // night: a headlight pair and a tail-light pair per vehicle, facing out of the car
+    this.lampMat = new THREE.ShaderMaterial({
+      uniforms: { uNight: { value: 0 } },
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      vertexShader: /* glsl */ `
+        uniform float uNight;
+        varying vec3 vC;
+        varying vec2 vP;
+        void main() {
+          mat4 mm = modelMatrix * instanceMatrix;
+          // position: xy corner, z: +1 headlight pair, -1 tail pair; uv.x: left or right lamp
+          vec3 c = (mm * vec4(uv.x, 0.0, position.z > 0.0 ? 1.0 : -1.0, 1.0)).xyz;
+          vec3 fwd = normalize((mm * vec4(0.0, 0.0, position.z, 0.0)).xyz);
+          vec3 v = cameraPosition - c;
+          float d = length(v);
+          float facing = max(0.0, dot(v / d, fwd));
+          vec4 vp = viewMatrix * vec4(c, 1.0);
+          bool head = position.z > 0.0;
+          float r = head ? 0.17 + 0.16 * facing : 0.16;
+          r = max(r, d * 0.0011);
+          vp.xy += position.xy * r;
+          vp.z += 0.3;
+          vP = position.xy;
+          vC = head ? vec3(1.0, 0.95, 0.86) * (0.4 + 16.0 * pow(facing, 5.0)) : vec3(1.0, 0.03, 0.015) * 3.2 * smoothstep(0.0, 0.25, facing);
+          vC *= uNight;
+          gl_Position = projectionMatrix * vp;
+        }`,
+      fragmentShader: /* glsl */ `
+        varying vec3 vC;
+        varying vec2 vP;
+        void main() {
+          float a = max(0.0, 1.0 - dot(vP, vP));
+          gl_FragColor = vec4(vC * a * a, 1.0);
+        }`,
+    });
+    const lp: number[] = [];
+    const lu: number[] = [];
+    for (const z of [1, -1])
+      for (const x of [0.68, -0.68])
+        for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]) {
+          lp.push(a, b, z);
+          lu.push(x, 0);
+        }
+    const lg = new THREE.BufferGeometry();
+    lg.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3));
+    lg.setAttribute('uv', new THREE.Float32BufferAttribute(lu, 2));
+    this.lamps = new THREE.InstancedMesh(lg, this.lampMat, this.movers.length);
+    this.lamps.frustumCulled = false;
+    this.lamps.visible = false;
+    this.lamps.name = 'express-lamps';
+    this.group.add(this.lamps);
+    this.place();
+  }
+
+  setNight(f: number): void {
+    this.night = f;
+    this.lampMat.uniforms.uNight.value = f;
+    this.lamps.visible = f > 0.02;
+  }
+
+  update(dt: number): void {
+    for (const m of this.movers) m.s = (m.s + m.v * dt) % this.t.len;
+    this.place();
+  }
+
+  /** Re-sort into detail levels for a viewer; hidden when nobody can see the highway. */
+  view(x: number, z: number): void {
+    const seen = z < 40;
+    this.group.visible = seen;
+    if (seen) this.cars.update(x, z, true);
+  }
+
+  private place(): void {
+    if (!this.group.visible) return;
+    const t = this.t;
+    const s = new THREE.Vector3();
+    this.movers.forEach((mv, i) => {
+      const f = (mv.s / t.len) * t.n;
+      const a = Math.floor(f) % t.n;
+      const b = (a + 1) % t.n;
+      const k = f - Math.floor(f);
+      let dh = t.h[b] - t.h[a];
+      if (dh > Math.PI) dh -= 2 * Math.PI;
+      if (dh < -Math.PI) dh += 2 * Math.PI;
+      const h = t.h[a] + dh * k;
+      // right of travel = (-cos h, sin h)
+      const x = t.x[a] + (t.x[b] - t.x[a]) * k - Math.cos(h) * mv.lat;
+      const z = t.z[a] + (t.z[b] - t.z[a]) * k + Math.sin(h) * mv.lat;
+      this.q.setFromAxisAngle(this.up, h);
+      this.m.compose(this.p.set(x, 0, z), this.q, this.one);
+      if (mv.car) {
+        mv.car.m.copy(this.m);
+        mv.car.x = x;
+        mv.car.z = z;
+      } else {
+        this.cab.setMatrixAt(mv.truck, this.m);
+        this.rest.setMatrixAt(mv.truck, this.m);
+      }
+      if (this.night > 0.02) {
+        const half = mv.car ? mv.half : 11.2;
+        this.m.compose(this.p.set(x, mv.lampY, z), this.q, s.set(1, 1, half));
+        this.lamps.setMatrixAt(i, this.m);
+      }
+    });
+    this.cab.instanceMatrix.needsUpdate = this.rest.instanceMatrix.needsUpdate = true;
+    this.lamps.instanceMatrix.needsUpdate = true;
+  }
+}

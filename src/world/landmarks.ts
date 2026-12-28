@@ -157,12 +157,12 @@ export interface FarCityHandle {
  * Deterministic (fixed seeds), no collision, nothing casts shadows except the
  * 401 walls and poles.
  */
-export function buildFarCity(net: RoadNetwork): FarCityHandle {
+export function buildFarCity(net: RoadNetwork, express: RoadNetwork): FarCityHandle {
   const group = new THREE.Group();
   group.name = 'farCity';
   const landmarks = buildLandmarks(group, mulberry32(416));
   const backdrop = buildBackdrop(group, mulberry32(417), PLAY);
-  const highway = buildHighwayDressing(net, group, mulberry32(418));
+  const highway = buildHighwayDressing(net, express, group, mulberry32(418));
   return {
     group,
     setNight(f: number): void {

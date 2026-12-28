@@ -59,7 +59,9 @@ export interface ParkedSpot {
   heading: number;
 }
 
-interface Car {
+export interface Car {
+  /** Body length, m. */
+  len: number;
   m: THREE.Matrix4;
   x: number;
   z: number;
@@ -120,11 +122,13 @@ interface Level {
 export class ParkedCars {
   readonly group = new THREE.Group();
   count = 0;
+  /** Every car in the order of the spots given. */
+  readonly all: Car[] = [];
   private fleets: Array<{ cars: Car[]; levels: Level[] }> = [];
   private lastX = Infinity;
   private lastZ = Infinity;
 
-  constructor(spots: ParkedSpot[], collision: CollisionWorld, seed = 4242) {
+  constructor(spots: ParkedSpot[], collision: CollisionWorld | null, seed = 4242) {
     const rng = mulberry32(seed);
     this.group.name = 'parked-cars';
     this.count = spots.length;
@@ -137,8 +141,10 @@ export class ParkedCars {
       const p = pickW(rng, PAINTS, (k) => k[2]);
       const heading = s.heading + (rng() - 0.5) * 0.035;
       const m = new THREE.Matrix4().compose(new THREE.Vector3(s.x, s.y ?? 0, s.z), q.setFromAxisAngle(up, heading), one);
-      byKind.get(d)!.push({ m, x: s.x, z: s.z, color: new THREE.Color(p[0]), flake: p[1], plate: Math.floor(rng() * PLATES) });
-      collision.addOBB({ x: s.x, z: s.z, heading, halfW: d.shell.W / 2, halfL: d.shell.L / 2, tag: 'parkedCar' });
+      const car: Car = { len: d.shell.L, m, x: s.x, z: s.z, color: new THREE.Color(p[0]), flake: p[1], plate: Math.floor(rng() * PLATES) };
+      byKind.get(d)!.push(car);
+      this.all.push(car);
+      collision?.addOBB({ x: s.x, z: s.z, heading, halfW: d.shell.W / 2, halfL: d.shell.L / 2, tag: 'parkedCar' });
     }
     const plate = plateMaterial(rng);
     const far = silhouetteMaterial();
@@ -217,8 +223,8 @@ export class ParkedCars {
     return { meshes, vary, color, matrix, n: 0 };
   }
 
-  update(x: number, z: number): void {
-    if (Math.hypot(x - this.lastX, z - this.lastZ) < 3) return;
+  update(x: number, z: number, moving = false): void {
+    if (!moving && Math.hypot(x - this.lastX, z - this.lastZ) < 3) return;
     this.lastX = x;
     this.lastZ = z;
     for (const f of this.fleets) {

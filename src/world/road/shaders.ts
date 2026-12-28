@@ -12,6 +12,7 @@
  * lookups inside branches use textureLod so strip seams never sparkle.
  */
 
+import { WET_MIRROR_GLSL, wetMirrorUniforms } from '../../render/wetMirror';
 import * as THREE from 'three';
 
 /* ------------------------------------------------------------------ */
@@ -40,7 +41,7 @@ void rCanyonAmbient(inout ReflectedLight rl) {
 }
 `;
 
-export const GLSL_COMMON = GLSL_CANYON + /* glsl */ `
+export const GLSL_COMMON = GLSL_CANYON + WET_MIRROR_GLSL + /* glsl */ `
 uniform sampler2D uRNoise;
 uniform float uWet;
 uniform float uSnow;
@@ -643,7 +644,7 @@ export function applyCanyon(mat: THREE.MeshStandardMaterial, uCanyon: THREE.IUni
     shader.uniforms.uCanyon = uCanyon;
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${GLSL_CANYON}`)
-      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n rCanyonAmbient(reflectedLight);');
+      .replace('#include <aomap_fragment>', `#include <aomap_fragment>\n rCanyonAmbient(reflectedLight);`);
   };
   mat.customProgramCacheKey = () => 'road-iron-canyon';
 }
@@ -652,7 +653,7 @@ export function applyCanyon(mat: THREE.MeshStandardMaterial, uCanyon: THREE.IUni
 export function applyPatch(mat: THREE.MeshStandardMaterial, p: ShaderPatch): void {
   mat.defines = { ...(mat.defines ?? {}), ...(p.defines ?? {}) };
   mat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, p.uniforms);
+    Object.assign(shader.uniforms, p.uniforms, wetMirrorUniforms);
     const attrDecl = Object.entries(p.attributes)
       .map(([n, t]) => `attribute ${t} ${n};`)
       .join('\n');
@@ -681,7 +682,7 @@ export function applyPatch(mat: THREE.MeshStandardMaterial, p: ShaderPatch): voi
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = rRough;')
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\n${p.metal ? ' metalnessFactor = rMetal;' : ' metalnessFactor = 0.0;'}`)
       .replace('#include <normal_fragment_maps>', normalCode)
-      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n rCanyonAmbient(reflectedLight);');
+      .replace('#include <aomap_fragment>', `#include <aomap_fragment>\n rCanyonAmbient(reflectedLight);${p.worldPos ? '\n rWetMirror(reflectedLight, vRW, rTn, rRough, uWet);' : ''}`);
   };
   mat.customProgramCacheKey = () => p.cacheKey;
   mat.needsUpdate = true;

@@ -44,9 +44,9 @@ uniform vec2 uCloudOffset;
 uniform vec2 uCamXZ;
 uniform float uTexel;
 const float CLOUD_BASE = 1450.0;
-const float CLOUD_TOP = 2550.0;
-const float SHAPE_TILE = 2300.0;
-const float DETAIL_TILE = 610.0;
+const float CLOUD_TOP = 2350.0;
+const float SHAPE_TILE = 1900.0;
+const float DETAIL_TILE = 540.0;
 // extinction of dense cumulus, per metre
 const float SIGMA = 0.045;
 const float CLOUD_TILE = ${(CLOUD_TILE_KM * 1000).toFixed(1)};
@@ -61,7 +61,7 @@ float remap(float v, float a, float b, float c, float d) { return c + (v - a) / 
 // weather coverage 0..1 of the cumulus field at a point (metres, wind-moved);
 // soft-edged, so the 3D noise (not the map) shapes each cloud's outline
 float cloudCover(vec2 xz, float lod) {
-  vec2 uv = xz / (CLOUD_TILE * 1.45);
+  vec2 uv = xz / (CLOUD_TILE * 0.95);
   vec4 m = textureLod(uCloudMap, uv, lod);
   float v = m.r * 0.9 + (m.b - 0.5) * 1.1 + (m.g - 0.5) * 0.16;
   float th = mix(1.3, 0.25, uCloudCover);
@@ -78,11 +78,11 @@ float cloudDensity(vec3 p, float lod, bool detail) {
   p.xz += vec2(0.75, 0.25) * f * 620.0; // wind shear leans the towers
   float wc = cloudCover(p.xz, lod);
   if (wc <= 0.0) return 0.0;
-  float topH = 0.2 + 0.62 * wc * wc * wc;
+  float topH = 0.2 + 0.6 * wc * wc;
   float hf = f / topH;
   if (hf >= 1.0) return 0.0;
-  float prof = smoothstep(0.0, 0.035 / topH, hf) * (1.0 - smoothstep(0.25, 1.0, hf));
-  vec4 n = textureLod(uCloudNoise, p / vec3(SHAPE_TILE, SHAPE_TILE * 0.6, SHAPE_TILE), lod * 0.6);
+  float prof = smoothstep(0.0, 0.035 / topH, hf) * (1.0 - smoothstep(0.1, 1.0, hf));
+  vec4 n = textureLod(uCloudNoise, p / vec3(SHAPE_TILE, SHAPE_TILE * 0.85, SHAPE_TILE), lod * 0.6);
   float lowF = n.g * 0.625 + n.b * 0.25 + n.a * 0.125;
   float shape = remap(n.r, lowF - 1.0, 1.0, 0.0, 1.0);
   float base = clamp(remap(shape * prof, 1.0 - wc * 0.95, 1.0, 0.0, 1.0), 0.0, 1.0);
@@ -105,11 +105,11 @@ bool cloudNear(vec3 p, float lod) {
   p.xz += vec2(0.75, 0.25) * f * 620.0; // wind shear leans the towers
   float wc = cloudCover(p.xz, lod);
   if (wc <= 0.0) return false;
-  float topH = 0.2 + 0.62 * wc * wc * wc;
+  float topH = 0.2 + 0.6 * wc * wc;
   float hf = f / topH;
   if (hf >= 1.0) return false;
-  float prof = smoothstep(0.0, 0.035 / topH, hf) * (1.0 - smoothstep(0.25, 1.0, hf));
-  vec4 n = textureLod(uCloudNoise, p / vec3(SHAPE_TILE, SHAPE_TILE * 0.6, SHAPE_TILE), lod * 0.6 + 1.0);
+  float prof = smoothstep(0.0, 0.035 / topH, hf) * (1.0 - smoothstep(0.1, 1.0, hf));
+  vec4 n = textureLod(uCloudNoise, p / vec3(SHAPE_TILE, SHAPE_TILE * 0.85, SHAPE_TILE), lod * 0.6 + 1.0);
   float lowF = n.g * 0.625 + n.b * 0.25 + n.a * 0.125;
   float shape = remap(n.r, lowF - 1.0, 1.0, 0.0, 1.0);
   return shape * prof > 1.0 - wc * 0.95 - 0.1;
@@ -141,7 +141,7 @@ void main() {
   vec3 d = vec3(cos(az) * h, y, sin(az) * h);
   float mu = dot(d, uSunDir);
   vec3 zen = texture2D(uSkyLut, vec2(0.5, 1.0)).rgb * uSkyScale;
-  vec3 wind = vec3(uCloudOffset.x, 0.0, uCloudOffset.y) * (CLOUD_TILE * 1.45);
+  vec3 wind = vec3(uCloudOffset.x, 0.0, uCloudOffset.y) * (CLOUD_TILE * 0.95);
   vec3 cam = vec3(uCamXZ.x, 2.0, uCamXZ.y) + wind;
   float tB = CLOUD_BASE / y;
   float tT = min(CLOUD_TOP / y, tB + 9000.0);
@@ -221,9 +221,9 @@ export interface CloudState {
   cam: THREE.Vector2;
 }
 
-const WIDTH = 2560;
-const HEIGHT = 512;
-const STRIPS = 64;
+const WIDTH = 4096;
+const HEIGHT = 768;
+const STRIPS = 128;
 
 export class CloudPanorama {
   private readonly targets: THREE.WebGLRenderTarget[];

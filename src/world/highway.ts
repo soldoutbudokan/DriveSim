@@ -651,7 +651,7 @@ function buildHydroCorridor(root: THREE.Group, zLine: number, avoid: (x: number)
 /* entry point                                                         */
 /* ------------------------------------------------------------------ */
 
-export function buildHighwayDressing(net: RoadNetwork, group: THREE.Group, rng: () => number): HighwayDressingHandle {
+export function buildHighwayDressing(net: RoadNetwork, express: RoadNetwork, group: THREE.Group, rng: () => number): HighwayDressingHandle {
   const root = new THREE.Group();
   root.name = 'hwy401Dressing';
   group.add(root);
@@ -677,9 +677,10 @@ export function buildHighwayDressing(net: RoadNetwork, group: THREE.Group, rng: 
   const flat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
   const poolScale = new THREE.Vector3(26, 26, 1);
 
-  for (const e of mainlineEdges(net)) {
+  for (const e of [...mainlineEdges(net), ...mainlineEdges(express).filter((x) => !x.def.via?.length)]) {
     // noise wall behind the right shoulder, broken around ramps
-    for (const [s0, s1] of clearRuns(net, e, -(e.halfR + NOISE_OFF), 4, 40)) {
+    if (net.edges.get(e.def.id) === e)
+      for (const [s0, s1] of clearRuns(net, e, -(e.halfR + NOISE_OFF), 4, 40)) {
       noiseWallRun(noise, posts, e, s0, s1, -1, rng, rng() < 0.6 ? beige : grey);
     }
     // Tall Wall on the median (left) side

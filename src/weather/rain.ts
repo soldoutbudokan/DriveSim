@@ -65,8 +65,9 @@ export class Rain {
         varying float vA;
         varying vec2 vQ;
         void main() {
-          float a = (1.0 - vQ.x * vQ.x) * smoothstep(0.0, 0.25, vQ.y) * (1.0 - smoothstep(0.6, 1.0, vQ.y));
-          gl_FragColor = vec4(uColor, a * vA * uAlpha);
+          float a = max(0.0, 1.0 - vQ.x * vQ.x) * smoothstep(0.0, 0.25, vQ.y) * (1.0 - smoothstep(0.6, 1.0, vQ.y));
+          // multisampling can extrapolate vQ past the quad edge, so never let this go negative
+          gl_FragColor = vec4(uColor, clamp(a * vA * uAlpha, 0.0, 1.0));
         }`,
     });
     this.mesh = new THREE.Mesh(g, m);

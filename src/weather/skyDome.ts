@@ -162,7 +162,7 @@ void main() {
     if (strat > 0.0) {
       vec2 sp = (uCamXZ + d.xz * (1200.0 / max(y, 0.02))) / 1000.0;
       float n = texture2D(uCloudMap, sp / CLOUD_TILE + uCloudOffset * 0.05).b;
-      vec3 deck = vec3(0.80, 0.83, 0.86) * skyLum * (0.5 + 0.25 * n);
+      vec3 deck = vec3(0.80, 0.83, 0.86) * skyLum * (0.5 + 0.25 * n) + vec3(0.07, 0.052, 0.039) * (0.8 + 0.5 * n - 0.35 * yc) * uNightSky;
       sky = mix(sky, deck, strat * smoothstep(0.0, 0.08, y));
     }
   }
