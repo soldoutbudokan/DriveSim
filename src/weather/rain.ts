@@ -53,9 +53,9 @@ export class Rain {
           float d = length(c);
           vec3 side = normalize(cross(streak, c));
           float want = 0.0011;
-          float w = max(want, d * uPx * 0.55);
+          float w = max(want, d * uPx * 1.05);
           vec3 q = p + streak * (position.y - 0.5) + side * position.x * w;
-          vA = min(1.0, want / w * 1.7) * smoothstep(0.5, 1.4, d) * (1.0 - smoothstep(11.0, 16.5, d));
+          vA = min(1.0, want / w * 1.5) * 0.55 * smoothstep(1.2, 4.5, d) * (1.0 - smoothstep(11.0, 16.5, d));
           vQ = vec2(position.x, position.y);
           gl_Position = projectionMatrix * viewMatrix * vec4(q, 1.0);
         }`,
@@ -80,7 +80,7 @@ export class Rain {
   update(dt: number, amount: number, count: number, light: THREE.Color, vx: number, vz: number): void {
     this.u.uTime.value = (this.u.uTime.value + dt) % 3600;
     this.u.uVel.value.set(vx, 0, vz);
-    this.u.uColor.value.copy(light).multiplyScalar(1.35);
+    this.u.uColor.value.copy(light).multiplyScalar(1.05);
     this.u.uAlpha.value = amount;
     this.mesh.visible = amount > 0.01;
     this.mesh.geometry.instanceCount = count;

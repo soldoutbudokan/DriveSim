@@ -360,9 +360,9 @@ void roadSurface() {
     rough = mix(rough, mix(0.18, 0.1, sealant) + 0.15 * (1.0 - hgt), uWet * porous);
     float low = max(wheel * 0.75, gut * 1.1);
     if (isPatch) low = max(low, 0.5);
-    low = max(low, rGroove);
+    low = max(low, rGroove * 0.35) * (1.0 - 0.6 * step(0.001, rMetal));
     float pn = nzB.b * 0.65 + nzC.g * 0.35;
-    float puddle = smoothstep(0.645, 0.755, pn * 0.7 + low * 0.45 + (uWet - 1.0) * 0.35);
+    float puddle = smoothstep(0.6, 0.84, pn * 0.7 + low * 0.45 + (uWet - 1.0) * 0.35);
     alb *= mix(1.0, 0.7, puddle);
     rough = mix(rough, 0.04, puddle);
     // the sky-only environment would light every puddle up like a mirror of open

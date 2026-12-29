@@ -7,7 +7,7 @@
 
 import { CityBuilder, Frame, Surf } from './builder';
 import { buildVictorian, vicHeight, type VicOpts } from './victorian';
-import { CHINA_SIGN0, signLit } from './signs';
+import { CHINA_SIGN0, signLit, signTradeBits } from './signs';
 
 export type District = 'queen' | 'chinatown' | 'bathurst';
 
@@ -84,6 +84,11 @@ export function buildFrontage(b: CityBuilder, f: Frame, length: number, fo: Fron
   return { lots: lots.length };
 }
 
+/** A shop's look seed whose low bits match its sign; about one in thirty stands empty. */
+function shopSeed(r: number, sign: number): number {
+  return r % 31 === 0 ? r | 15 : (r & 0xf0) | signTradeBits(sign, r & 15);
+}
+
 function makeSpec(fo: FrontageOpts, w: number, rng: () => number, prev: VicOpts | null, signIdx: number): VicOpts {
   const china = fo.district === 'chinatown';
   // storeys: mostly 2–3, some 4
@@ -145,6 +150,6 @@ function makeSpec(fo: FrontageOpts, w: number, rng: () => number, prev: VicOpts 
     rightH: 0,
     leftStreet: false,
     rightStreet: false,
-    seed: Math.floor(rng() * 256),
+    seed: shopSeed(Math.floor(rng() * 256), sign),
   };
 }

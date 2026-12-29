@@ -47,6 +47,48 @@ const CN_STYLES: Style[] = [
 
 let atlas: THREE.CanvasTexture | null = null;
 
+/** Name parts of every sign, fixed by the seed so other modules can ask what a shop sells. */
+const SIGN_PARTS: Array<[number, number]> = (() => {
+  const rng = mulberry32(4242);
+  // consecutive signs hang side by side: deal the trades like cards so a
+  // travel agent never stands next to another
+  let deck: number[] = [];
+  const deal = (n: number): number => {
+    if (!deck.length) {
+      deck = Array.from({ length: n }, (_, k) => k);
+      for (let k = n - 1; k > 0; k--) {
+        const j = Math.floor(rng() * (k + 1));
+        [deck[k], deck[j]] = [deck[j], deck[k]];
+      }
+    }
+    return deck.pop()!;
+  };
+  return Array.from({ length: SIGN_COUNT }, (_, i): [number, number] => {
+    if (i === CHINA_SIGN0) deck = [];
+    return i < CHINA_SIGN0 ? [Math.floor(rng() * QW_A.length), deal(QW_B.length)] : [Math.floor(rng() * CN_A.length), deal(CN_B.length)];
+  });
+})();
+
+const GOODS = new Set(['Variety', 'Pharmacy', 'Hardware', 'Books', 'Records', 'Cycle', 'Deli', '超市', '药房', '果菜', '礼品']);
+const PRODUCE = new Set(['Variety', 'Deli', '超市', '果菜']);
+const CLOTHES = new Set(['Vintage', 'Cleaners', 'Shoes', 'Thrift']);
+const FOOD = new Set(['Bakery', 'Café', 'Thai Kitchen', 'Pho House', 'Shawarma', 'Pizza', 'Bar & Grill', 'Sushi', 'Coffee', 'Tavern', 'Kitchen', 'Ramen', 'Bistro', '海鲜酒家', '面包店', '茶餐厅', '烧腊', '点心']);
+
+/**
+ * What stands behind the glass under a sign, as the low four bits of a shop
+ * seed (see shopTrade in cityMaterial): 0-1 groceries with produce crates,
+ * 2-3 shelved goods, 4-7 clothing, 8-11 food, 12-14 services.
+ */
+export function signTradeBits(index: number, pick: number): number {
+  const b = SIGN_PARTS[index][1];
+  const name = index < CHINA_SIGN0 ? QW_B[b] : CN_B[b][0];
+  if (PRODUCE.has(name)) return pick & 1;
+  if (GOODS.has(name)) return 2 + (pick & 1);
+  if (CLOTHES.has(name)) return 4 + (pick & 3);
+  if (FOOD.has(name)) return 8 + (pick & 3);
+  return 12 + (pick % 3);
+}
+
 /** Whether a sign index is a backlit plastic box (glows at night). */
 export function signLit(index: number): boolean {
   if (index >= CHINA_SIGN0) return true;
@@ -63,7 +105,6 @@ export function signAtlas(): THREE.CanvasTexture {
   c.width = W;
   c.height = H;
   const g = c.getContext('2d')!;
-  const rng = mulberry32(4242);
   for (let i = 0; i < SIGN_COUNT; i++) {
     const x = (i % SIGN_COLS) * cw;
     const y = Math.floor(i / SIGN_COLS) * chh;
@@ -73,7 +114,7 @@ export function signAtlas(): THREE.CanvasTexture {
     g.clip();
     if (i < CHINA_SIGN0) {
       const st = QW_STYLES[i % QW_STYLES.length];
-      const name = `${QW_A[Math.floor(rng() * QW_A.length)]} ${QW_B[Math.floor(rng() * QW_B.length)]}`;
+      const name = `${QW_A[SIGN_PARTS[i][0]]} ${QW_B[SIGN_PARTS[i][1]]}`;
       g.fillStyle = st.bg;
       g.fillRect(x, y, cw, chh);
       // weathering: a soft gradient and a few scuffs
@@ -103,8 +144,8 @@ export function signAtlas(): THREE.CanvasTexture {
       g.fillText(name, 0, 0);
     } else {
       const st = CN_STYLES[i % CN_STYLES.length];
-      const k = Math.floor(rng() * CN_A.length);
-      const b = CN_B[Math.floor(rng() * CN_B.length)];
+      const k = SIGN_PARTS[i][0];
+      const b = CN_B[SIGN_PARTS[i][1]];
       g.fillStyle = st.bg;
       g.fillRect(x, y, cw, chh);
       g.fillStyle = 'rgba(0,0,0,0.18)';
