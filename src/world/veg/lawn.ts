@@ -343,6 +343,8 @@ export function lawnMaterial(o: LawnOpts = {}): THREE.MeshStandardMaterial {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${FRAG_PARS}`)
       .replace('#include <map_fragment>', FRAG_MAP)
+      // blades shade one another: turf has almost no mirror reflection
+      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectSpecular *= 0.22;')
       // far lawn: flatten the blade normals so they don't sparkle
       .replace('mapN.xy *= normalScale;', 'mapN.xy *= normalScale * ( 1.0 - lawnFar * 0.85 );');
   };

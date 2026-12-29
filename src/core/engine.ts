@@ -208,7 +208,7 @@ export class Engine {
     this.sky.update(0, this.scene, this.sun, this.moon, this.hemi, 0, 0);
     this.skyDome.update(0, 0, 0, 0, this.sky, this.sky.sunPos, this.sky.moonPos, this.sky.palette.fog, this.renderer);
     this.scene.environment = this.skyDome.refreshEnvironment(this.renderer, this.sky, true);
-    this.scene.environmentIntensity = 1.25;
+    this.scene.environmentIntensity = 0.82;
     this.syncAtmosphere();
 
     this.weather = new WeatherSystem(this.scene);
@@ -606,7 +606,10 @@ export class Engine {
       this.syncAtmosphere();
       const skyEnv = this.skyDome.refreshEnvironment(this.renderer, this.sky);
       if (this.probeSize > 0 && !this.probe) this.probe = new CityProbe(this.renderer, this.probeSize);
-      const env = this.probe
+      // lit surfaces cannot draw until every shadow map exists (first frame):
+      // a capture taken before that is black and leaves the street unlit
+      const canProbe = !!this.probe && this.shadows.lights.every((l) => !l.castShadow || !!l.shadow.map);
+      const env = this.probe && canProbe
         ? this.probe.update(this.renderer, this.scene, dt, v.x, v.y, v.z, this.sky.sunDir.y, (e) => this.skyDome.useEnvMaterial(e), this.playerVisual ? [this.playerVisual.root] : []) ?? skyEnv
         : skyEnv;
       if (env && env !== this.scene.environment) this.scene.environment = env;
@@ -615,7 +618,7 @@ export class Engine {
         this.world.setCityProbe?.(probeOn);
         this.probeWasOn = probeOn;
       }
-      this.scene.environmentIntensity = 1.25;
+      this.scene.environmentIntensity = 0.82;
       updateLod(cp);
       this.world.viewFrom?.(cp.x, cp.z);
       this.world.setNight?.(this.sky.nightFactor);
@@ -800,7 +803,7 @@ export class Engine {
       this.post.toneMap = this.toneMap;
       this.post.meter.key = 0.2 - 0.12 * this.sky.nightFactor;
       this.post.meter.maxGain = 7 - 5.3 * this.sky.nightFactor;
-      this.post.setLocal(0.36 - 0.22 * this.sky.nightFactor, 0.24);
+      this.post.setLocal(0.26 - 0.12 * this.sky.nightFactor, 0.24);
       this.post.render(this.renderer, this.camera.camera, dt);
     } else {
       this.renderer.render(this.scene, this.camera.camera);

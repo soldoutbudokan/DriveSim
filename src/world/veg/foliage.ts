@@ -203,7 +203,8 @@ const LEAF_AO = /* glsl */ `
   float aoI = 0.26 + 0.74 * sqrt( fao );
   // inside the crown the 'sky' is mostly lit leaves: shift the ambient from blue to leaf-green
   reflectedLight.indirectDiffuse *= aoI * mix( vec3( 0.86, 0.95, 0.66 ), vec3( 1.0 ), fao );
-  reflectedLight.indirectSpecular *= aoI * aoI;
+  // a leaf cluster hides most of what one flat leaf would mirror
+  reflectedLight.indirectSpecular *= 0.3 * aoI * aoI;
   reflectedLight.directDiffuse *= 0.7 + 0.3 * smoothstep( 0.05, 0.6, fao );
   reflectedLight.directSpecular *= 0.45 * fao;
 #if NUM_DIR_LIGHTS > 0
