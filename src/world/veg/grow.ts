@@ -444,14 +444,39 @@ function growFoliage(ctx: GrowCtx, carriers: Branch[], cardSize: number, addCard
       for (let i = 1; i < bl.pts.length; i++) addNode({ p: bl.pts[i], b: bl, i });
       from = { p: bl.pts[bl.pts.length - 1], b: bl, i: bl.pts.length - 1 };
     }
-    // twigs spread along the last segment instead of bursting from one node
-    let used = twigsAt.get(from.b);
-    if (!used) twigsAt.set(from.b, (used = new Uint8Array(from.b.pts.length)));
+    // twigs spread along the branch: a segment that already carries its share
+    // sends the next one to the nearest free segment, and a branch that is full
+    // pushes out a new side shoot — never a sheaf of twigs from one point
+    const usedOf = (br: Branch): Uint8Array => {
+      let u = twigsAt.get(br);
+      if (!u) twigsAt.set(br, (u = new Uint8Array(br.pts.length)));
+      return u;
+    };
+    let used = usedOf(from.b);
+    const cap = from.b.level === 0 ? 1 : 2;
     let fi = from.i;
-    if (used[fi] >= 2) fi = Math.max(1, fi - 1 - Math.floor(rng() * Math.min(3, fi)));
+    if (used[fi] >= cap) {
+      let free = -1;
+      for (let k = 1; k < used.length && free < 0; k++) {
+        if (fi - k >= 1 && used[fi - k] < cap) free = fi - k;
+        else if (fi + k < used.length && used[fi + k] < cap) free = fi + k;
+      }
+      if (free >= 0 && from.b.pts[free].distanceTo(from.p) < 0.9) fi = free;
+      else {
+        if (from.b.level === 0) continue;
+        dir.copy(P).sub(from.p);
+        const len = dir.length();
+        if (len < 0.25) continue;
+        const bl = grow(ctx, from.b, from.i, from.p, dir.normalize(), Math.max(0.35, len * 0.75), Math.min(4, from.b.level + 1), from.b.phase + (rng() - 0.5) * 0.1, false);
+        for (let i = 1; i < bl.pts.length; i++) addNode({ p: bl.pts[i], b: bl, i });
+        from = { p: bl.pts[bl.pts.length - 1], b: bl, i: bl.pts.length - 1 };
+        used = usedOf(bl);
+        fi = from.i;
+      }
+    }
     used[fi]++;
     const pa = from.b.pts[fi - 1] ?? from.b.pts[fi];
-    start.copy(pa).lerp(from.b.pts[fi], 0.3 + rng() * 0.7);
+    start.copy(pa).lerp(from.b.pts[fi], rng());
     // twig: toward the target, biased outward and up
     out.set(start.x - env.cx, 0, start.z - env.cz);
     if (out.lengthSq() > 1e-4) out.normalize();

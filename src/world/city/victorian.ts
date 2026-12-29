@@ -392,6 +392,9 @@ function window1(b: CityBuilder, W: Wall, o: VicOpts, s0: number, s1: number, y0
     }
     // the band's edge where it stands proud of the wall
     b.m(o.trimSurf, o.trim, 14);
+    const ye = Math.min(yout(s0), yTop);
+    W.sideL(s0, y1, ye, -0.06, 0.012);
+    W.sideR(s1, y1, ye, -0.06, 0.012);
     if (o.keystone) {
       b.m(Surf.Stone, 0xd2c8b2, 16);
       W.box(sc - 0.1, sc + 0.1, y1 + rise - 0.02, y1 + rise + band + 0.06, 0, 0.045);

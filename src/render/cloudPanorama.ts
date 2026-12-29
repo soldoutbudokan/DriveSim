@@ -134,8 +134,12 @@ void main() {
     float ph1 = mix(hg(mu, 0.35), hg(mu, -0.12), 0.45);
     float ph2 = mix(hg(mu, 0.17), hg(mu, -0.06), 0.45);
     vec3 sunL = uSunLight * 0.3;
-    vec3 ambTop = zen * 1.15 + uNightHorizon * 1.6 * uNightSky;
-    vec3 ambBot = zen * 0.5 + uGround * 0.6 + uNightHorizon * 1.2 * uNightSky;
+    // the light inside a cloud has bounced so often that it is nearly white: grey
+    // bases, only faintly cool, lifted by sunlight soaking down through the heap
+    vec3 zenC = mix(vec3(dot(zen, vec3(0.25, 0.6, 0.15))) * vec3(0.97, 1.0, 1.05), zen, 0.22);
+    vec3 soak = uSunLight * 0.022 * (1.0 - 0.7 * uCloudCover);
+    vec3 ambTop = zenC * 1.2 + soak + uNightHorizon * 1.6 * uNightSky;
+    vec3 ambBot = zenC * 0.72 + soak + uGround * 0.6 + uNightHorizon * 1.2 * uNightSky;
     float lod = clamp(log2(max(tB * uTexel, 1.0) / (SHAPE_TILE / 64.0)) + 0.5, 0.0, 5.0);
     float t = tB + jit * dtC;
     float fine = 0.0;

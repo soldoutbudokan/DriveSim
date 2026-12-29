@@ -188,7 +188,8 @@ export class Shell {
     const yBul = Math.max(bot, Math.min(s.bulge.at(z), ySh - 0.006));
     const ySill = Math.max(bot, Math.min(s.sill.at(z), yBul - 0.01));
     const yRail = Math.min(Math.max(s.rail.at(z), yBelt), Math.max(top, yBelt));
-    const g = smoothstep(0, 0.05, yRail - yBelt);
+    // ease the glasshouse in from the belt: a short ramp here folds the C-pillar foot
+    const g = smoothstep(0, 0.24, yRail - yBelt);
     const x5 = Math.max(0, hw - s.shoulderIn.at(z));
     const x6 = Math.max(0, Math.min(x5, hw - s.beltIn.at(z)));
     const x7 = Math.max(0, Math.min(x6, hw - (s.beltIn.at(z) * (1 - g) + s.railIn.at(z) * g)));

@@ -222,7 +222,7 @@ const BARK_MAP = /* glsl */ `
   diffuseColor.rgb *= 1.0 - soil * 0.35;
   diffuseColor.rgb *= 0.92 + vVegTree.x * 0.08;
   // young twigs: smoother, lighter grey-brown bark
-  diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.30, 0.26, 0.22 ), vVegLeaf.y * 0.6 );
+  diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.19, 0.155, 0.12 ), vVegLeaf.y * 0.8 );
 }
 `;
 

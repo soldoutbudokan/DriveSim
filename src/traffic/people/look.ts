@@ -1,6 +1,6 @@
 /**
  * What a person wears and looks like — an early-October Toronto sidewalk
- * (5–14 °C): mostly dark, muted outerwear (black/charcoal/navy/olive puffers
+ * (12–18 °C, the leaves just starting to turn): mostly dark, muted outerwear (black/charcoal/navy/olive puffers
  * and quilted jackets, camel trench coats, wool overcoats, rain shells,
  * hoodies, the odd leather or denim jacket), jeans and black leggings,
  * white sneakers and Blundstone-style boots, toques starting to appear,
@@ -294,16 +294,16 @@ export function randomLook(rng: Rng, o: LookOpts = {}): PersonLook {
 
   // outerwear
   let outer: Outer = pickW<Outer>(rng, [
-    ['puffer', 30],
-    ['pufferLong', fem ? 8 : 3],
-    ['trench', fem ? 9 : 4],
-    ['overcoat', 9],
-    ['shell', 12],
-    ['hoodie', 10],
-    ['leather', 5],
-    ['denim', 3],
-    ['fleece', 5],
-    ['none', 6],
+    ['puffer', 5],
+    ['pufferLong', fem ? 0.6 : 0.2],
+    ['trench', fem ? 7 : 3],
+    ['overcoat', 3],
+    ['shell', 11],
+    ['hoodie', 17],
+    ['leather', 6],
+    ['denim', 9],
+    ['fleece', 7],
+    ['none', 24],
   ]);
   if (o.cyclist && (outer === 'pufferLong' || outer === 'trench' || outer === 'overcoat')) outer = 'shell';
   if (o.delivery) outer = pickW<Outer>(rng, [['puffer', 4], ['shell', 4], ['hoodie', 3]]);
@@ -328,7 +328,7 @@ export function randomLook(rng: Rng, o: LookOpts = {}): PersonLook {
     ? pickW<HairStyle>(rng, [['long', 10], ['ponytail', 5], ['bun', 4], ['medium', 5], ['curly', 2.5], ['afro', 1], ['short', 1.5], ['hijab', 2]])
     : pickW<HairStyle>(rng, [['short', 12], ['buzz', 5], ['medium', 2], ['curly', 2], ['bald', 2.5], ['afro', 0.8]]);
   if (isChild && hair === 'bald') hair = 'short';
-  let hat: Hat = pickW<Hat>(rng, [['none', 30], ['toque', 6], ['pom', fem ? 1.5 : 0.4], ['cap', fem ? 1 : 4]]);
+  let hat: Hat = pickW<Hat>(rng, [['none', 34], ['toque', 1.6], ['pom', 0.1], ['cap', fem ? 1.5 : 5]]);
   if (hair === 'hijab') hat = 'none';
   if (o.cyclist || o.delivery) hat = rng() < (o.delivery ? 0.45 : 0.7) ? 'helmet' : rng() < 0.5 ? 'toque' : 'none';
   if (hair === 'hijab' && hat === 'helmet') hat = 'none';
@@ -340,9 +340,9 @@ export function randomLook(rng: Rng, o: LookOpts = {}): PersonLook {
   let prop: Prop = pickW<Prop>(rng, [['none', 14], ['phone', 5], ['coffee', 3], ['umbrella', 3]]);
   if (o.cyclist || o.delivery) prop = 'none';
   const beard: Beard = !fem && !isChild ? pickW<Beard>(rng, [['none', 5], ['stubble', 3], ['full', 2.5]]) : 'none';
-  const scarf = !o.delivery && rng() < (outer === 'trench' || outer === 'overcoat' ? 0.45 : 0.14);
+  const scarf = !o.delivery && rng() < (outer === 'trench' || outer === 'overcoat' ? 0.3 : 0.03);
   const glasses = rng() < (isChild ? 0.12 : 0.3);
-  const gloves = rng() < 0.07;
+  const gloves = rng() < 0.01;
   const face = (fem ? 1 : 0) + (glasses ? 2 : 0);
   return finishLook(rng, { fem, child, height, girth, outer, inner, bottom, shoe, hair, hat, bag, prop, beard, scarf, glasses, gloves, face }, false);
 }
