@@ -31,7 +31,7 @@ texture.clone = () => texture;
 const params = { value: new Float32Array([0, 0, 0, 0]) };
 
 export interface FieldLamp {
-  /** 1.7 for a street lamp's own pool; lower for highway optics that throw along the road. */
+  /** 1.4 for a street lamp's own pool; lower for highway optics that throw along the road. */
   falloff?: number;
   x: number;
   z: number;
@@ -62,7 +62,7 @@ export function addFieldLamp(l: FieldLamp): void {
       const q = 1 - r2 / (l.reach * l.reach);
       if (q <= 0) continue;
       // intensity toward a point r away and h below, normalised to 1 right under the lamp
-      const e = l.power * Math.pow(h2 / (h2 + r2), l.falloff ?? 1.7) * q;
+      const e = l.power * Math.pow(h2 / (h2 + r2), l.falloff ?? 1.4) * q;
       const k = (j * W + i) * 4;
       const d = Math.sqrt(r2 + h2);
       acc[k] += (dx / d) * e;
@@ -112,7 +112,7 @@ if ( uLampParams.x > 0.001 ) {
     float lampE = lampS.z * uLampParams.x * ( 1.0 - 0.94 * smoothstep( 5.5, 11.0, lampW.y ) );
     IncidentLight lampLight;
     lampLight.direction = normalize( ( viewMatrix * vec4( lampDir, 0.0 ) ).xyz );
-    lampLight.color = mix( vec3( 1.0, 0.86, 0.68 ), vec3( 1.1, 0.67, 0.34 ), lampS.w ) * lampE * 1.55;
+    lampLight.color = mix( vec3( 1.0, 0.86, 0.68 ), vec3( 1.1, 0.67, 0.34 ), lampS.w ) * lampE * 3.2;
     lampLight.visible = true;
     RE_Direct( lampLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
   }

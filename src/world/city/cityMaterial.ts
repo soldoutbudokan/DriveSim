@@ -790,8 +790,10 @@ CitySurf evalCity(vec2 uv, vec2 duvx, vec2 duvy, float fw, out vec2 dh) {
       float roomW = mw * (2.0 + floor(ch12(vec2(seed, 9.0)) * 3.0));
       float rx = floor(uv.x / roomW);
       float rs = ch12(vec2(rx, cell.y) + seed * 3.0);
-      float litP = office ? mix(0.75, 0.55, uCityNight) : mix(0.04, 0.4, uCityNight);
-      float lit = step(rs, litP);
+      float litP = office ? mix(0.75, 0.2, uCityNight) : mix(0.04, 0.3, uCityNight);
+      // offices go dark floor by floor after hours; homes glow at any level
+      if (office) litP = mix(litP, step(ch12(vec2(cell.y, seed + 5.0)), 0.2) * 0.9 + 0.06, uCityNight);
+      float lit = step(rs, litP) * mix(1.0, mix(0.15, 1.1, ch12(vec2(rs * 91.0, seed + 3.0))), uCityNight);
       vec2 p = vec2(uv.x - rx * roomW, f.y - slabH);
       vec4 room = vec4(0.0, roomW, -0.05, fh - slabH - 0.35);
       float hz;

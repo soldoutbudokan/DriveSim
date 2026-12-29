@@ -266,15 +266,15 @@ const FRAG_MAIN = /* glsl */ `
     // night: a fraction of windows lit, warm or cool, with per-window brightness
     vec3 emit = vec3(0.0);
     if (uNight > 0.001 && litable > 0.0) {
-      float on = step(fHash(id * 0.731 + seed * 3.3 + vFaceSeed), vLit);
+      float on = step(fHash(id * 0.731 + seed * 3.3 + vFaceSeed), vLit * 0.6);
       float warm = step(0.35, rnd2);
-      vec3 lc = mix(vec3(0.85, 0.9, 1.0), vec3(1.0, 0.72, 0.42), warm) * (0.45 + 0.8 * rnd2);
+      vec3 lc = mix(vec3(0.85, 0.9, 1.0), vec3(1.0, 0.72, 0.42), warm) * (0.12 + 1.15 * rnd2 * rnd2 * fHash(id.yx * 1.31 + seed));
       // sub-pixel windows: average over runs of bays along a floor (suites / office
       // floors are lit together) modulated per floor, so a distant tower reads as a
       // dark mass with uneven horizontal glow bands rather than a uniformly lit box
       float run = fHash(vec2(floor(cell.x / 7.0), id.y) + seed * 7.7 + vFaceSeed * 3.1);
       float flr = fHash(vec2(id.y * 0.37, seed + 4.0));
-      vec3 avg = vec3(1.0, 0.8, 0.58) * 0.5 * vLit * (0.3 + 1.1 * run * run) * (0.55 + 0.9 * flr);
+      vec3 avg = vec3(1.0, 0.8, 0.58) * 0.24 * vLit * (0.3 + 1.1 * run * run) * (0.55 + 0.9 * flr);
       emit = mix(on * lc, avg, far) * glassM * litable * uNight * 0.9;
     }
     fc = Fac(col, rough, metal, glassM, emit);

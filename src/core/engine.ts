@@ -318,8 +318,8 @@ export class Engine {
       o.castShadow = true;
     });
     // real spotlights for night driving
-    this.headlightL = new THREE.SpotLight(0xfff3d0, 0, 60, 0.5, 0.95, 1.2);
-    this.headlightR = new THREE.SpotLight(0xfff3d0, 0, 60, 0.5, 0.95, 1.2);
+    this.headlightL = new THREE.SpotLight(0xfff3d0, 0, 70, 0.66, 1, 0.9);
+    this.headlightR = new THREE.SpotLight(0xfff3d0, 0, 70, 0.66, 1, 0.9);
     this.headlightRig.clear();
     this.scene.add(this.headlightRig);
     for (const [light, side] of [
@@ -670,7 +670,7 @@ export class Engine {
       v.gLat * 9.81,
       v.gLong * 9.81,
     );
-    const beam = this.headlights ? 60 : 0;
+    const beam = this.headlights ? 20 : 0;
     this.headlightL.intensity = beam;
     this.headlightR.intensity = beam;
 
