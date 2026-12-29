@@ -14,9 +14,9 @@
  */
 
 import * as THREE from 'three';
-import { mulberry32 } from '../../core/math';
+import { mulberry32, nearestOnPolyline, polylineAt } from '../../core/math';
 import type { CollisionWorld } from '../../physics/collision';
-import { SIDEWALK_W } from '../network';
+import { SIDEWALK_W, type RoadNetwork } from '../network';
 import { CityBuilder, Frame, Surf } from './builder';
 import { cityMaterial, cityUniforms } from './cityMaterial';
 import { buildFrontage, type District } from './mainstreet';
@@ -42,10 +42,12 @@ export const ROW_EDGES = [-380, -150, 100, 350, 550];
 
 export const PLAN: Record<string, BlockPlan> = {
   // row 0: Frontage Rd → Dundas
+  '0,0': { N: 'suburban', S: 'bathurst', W: 'houses', E: 'bathurst', interior: 'yards' },
   '1,0': { N: 'suburban', S: 'china', W: 'bathurst', E: 'china', interior: 'warehouses' },
   '2,0': { N: 'suburban', S: 'china', W: 'china', E: 'inst', interior: 'midrise' },
   '3,0': { N: 'suburban', S: 'inst', W: 'inst', E: 'bathurst', interior: 'towers' },
   '4,0': { N: 'suburban', S: 'queen', W: 'bathurst', E: 'bathurst', interior: 'warehouses' },
+  '5,0': { N: 'suburban', S: 'houses', W: 'none', E: 'houses', interior: 'yards' },
   // row 1: Dundas → Queen (the core)
   '0,1': { N: 'bathurst', S: 'queen', W: 'none', E: 'bathurst', interior: 'yards' },
   '1,1': { N: 'china', S: 'queen', W: 'bathurst', E: 'china', interior: 'towers' },
@@ -77,6 +79,8 @@ export interface HouseSpot {
 export interface CityDeps {
   /** Paved half-width of the street nearest a point. */
   streetHalf(x: number, z: number): number;
+  /** Houses outside the block grid (the far side of the edge streets). */
+  outskirts?: HouseSpot[];
 }
 
 export interface CityResult {
@@ -211,6 +215,7 @@ export function buildCity(collision: CollisionWorld, deps: CityDeps, seed = 77):
       buildInterior(b, plan.interior, ix0, ix1, iz0, iz1, rng, addFoot, yardTrees, c, r);
     }
   }
+  houses.push(...(deps.outskirts ?? []));
   for (const h of houses) {
     buildHouse(b, h, collision);
     const sz = houseSize(h.variant);
@@ -337,6 +342,54 @@ function buildRun(b: CityBuilder, run: Run, rng: () => number, houses: HouseSpot
     default:
       break;
   }
+}
+
+/** Rows of houses along the far side of the streets that bound the district. */
+export function outskirtHouses(net: RoadNetwork, seed = 611): { houses: HouseSpot[]; trees: Array<{ x: number; z: number }> } {
+  const rng = mulberry32(seed);
+  const houses: HouseSpot[] = [];
+  const trees: Array<{ x: number; z: number }> = [];
+  const free = (x: number, z: number, r: number): boolean => {
+    for (const h of houses) if (Math.hypot(h.x - x, h.z - z) < r + 6.4) return false;
+    for (const e of net.edgesNear(x, z)) {
+      const n = nearestOnPolyline(e.center, { x, z });
+      if (n.dist < Math.max(e.halfL, e.halfR) + SIDEWALK_W + r) return false;
+    }
+    return true;
+  };
+  // [edge, +1 left / -1 right of its direction]
+  const rows: Array<[string, 1 | -1]> = [['shaw1', -1], ['shaw2', -1], ['shaw3', -1], ['shawE1', 1], ['shawE2', 1], ['shawE3', 1], ['eucl1', -1]];
+  for (const [id, side] of rows) {
+    const e = net.edge(id);
+    let prev = -1;
+    let s = 6;
+    while (s < e.len - 10) {
+      const v = pickHouseVariant(rng, prev);
+      const sz = houseSize(v);
+      const p = polylineAt(e.center, s + sz.width / 2);
+      const half = side > 0 ? e.halfL : e.halfR;
+      const setback = 4.4 + rng() * 2;
+      const off = half + SIDEWALK_W + setback + sz.depth / 2;
+      const nx = p.dir.z * side;
+      const nz = -p.dir.x * side;
+      const x = p.point.x + nx * off;
+      const z = p.point.z + nz * off;
+      if (free(x, z, sz.depth / 2)) {
+        houses.push({ x, z, heading: Math.atan2(-nx, -nz), variant: v, setback });
+        prev = v;
+      }
+      if (rng() < 0.7) trees.push({ x: p.point.x + nx * (off + 12 + rng() * 8), z: p.point.z + nz * (off + 12 + rng() * 8) });
+      s += sz.width + 1 + rng() * 1.4;
+    }
+  }
+  // the houses that close the view at the end of the Bathurst cul-de-sac
+  const end = net.node('BS').def;
+  for (const a of [-0.95, -0.32, 0.32, 0.95]) {
+    const d = 27;
+    houses.push({ x: end.x + Math.sin(a) * d, z: end.z + Math.cos(a) * d, heading: a + Math.PI, variant: 4 + Math.floor(rng() * 3), setback: 5 });
+    trees.push({ x: end.x + Math.sin(a) * (d + 16), z: end.z + Math.cos(a) * (d + 16) });
+  }
+  return { houses, trees };
 }
 
 function pickArr<T>(rng: () => number, a: T[]): T {

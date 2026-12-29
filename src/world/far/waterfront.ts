@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { mulberry32 } from '../../core/math';
 import { canvas, concreteSet, grassSet, surfaceMaterial, tex } from '../materials';
+import { buildFarTrees } from '../vegetation';
 import { buildBlobs, canopyColor, type BlobSpot } from './blobTrees';
 import { chamferBox } from './shapes';
 import { CITYPLACE, DOWNTOWN, GARDINER_HALF, SHORE_Y, WATERFRONT_Z0, WATER_Y, gardinerDz, gardinerZ, hash2, inLakeshoreBelt, inRect, shoreZ } from './geo';
@@ -349,7 +350,7 @@ export function buildWaterfront(parent: THREE.Group, rng: () => number): Waterfr
   lawnMat.vertexColors = true;
   group.add(landStrip(lawnXs, lawnMat, 'waterfrontLawn', (x, z, dShore, c) => {
     const n = hash2(x * 0.04, z * 0.04, 3);
-    c.setRGB(1.02 - 0.12 * n, 1.0 - 0.04 * n, 0.92 + 0.1 * n);
+    c.setRGB(0.86 - 0.1 * n, 0.62 - 0.06 * n, 0.62 + 0.06 * n);
     // Sunnyside beach sand
     const beach = beachF(x);
     if (beach > 0 && dShore < 50) c.lerp(SAND_TINT, beach * smooth((50 - dShore) / 10));
@@ -546,7 +547,10 @@ export function buildWaterfront(parent: THREE.Group, rng: () => number): Waterfr
         spots.push({ x: x + (rng() - 0.5) * 6, y, z, r: 4 + rng() * 3.5, h: 4.2 + rng() * 2.6, color: canopyColor(rng) });
       }
     }
-    const near = spots.filter((p) => Math.abs(p.x - 0) < 1500);
+    // close enough to drive past: grown trees; the rest stay canopy blobs
+    const real = spots.filter((p) => Math.abs(p.x) < 950);
+    buildFarTrees(real.map((p) => ({ x: p.x, z: p.z, y: p.y, context: 'park' as const, height: p.h * 1.5 })), group, 415);
+    const near = spots.filter((p) => Math.abs(p.x) >= 950 && Math.abs(p.x) < 1500);
     const far = spots.filter((p) => Math.abs(p.x - 0) >= 1500);
     buildBlobs(group, near, rng, 'waterfrontTrees', 3000, 1);
     buildBlobs(group, far, rng, 'waterfrontTreesFar', 4000, 0);

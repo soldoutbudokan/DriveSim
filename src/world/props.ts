@@ -19,7 +19,7 @@ import { PARKING_BAYS, LOT_RECT, ZONES, STREETCAR_STOPS, STREETCAR_ROUTE } from 
 import { buildStreetcarOverhead, streetcarStopFlags } from './overhead';
 import { streetBladeTexture, type SignKind } from './textures';
 import { addDriveTest, addIndustrial, addMidrise, addSchool, addTower, buildHouses, buildingNight, finishBuildings, houseVariant, newBuildingContext, type HousePlacement } from './buildings';
-import { buildCity, PLAN } from './city/layout';
+import { buildCity, outskirtHouses, PLAN } from './city/layout';
 import { cityNight } from './city/cityMaterial';
 import { buildGround, buildHedges, buildTrees, streetTreeSpots, type HedgeSpot, type TreeSpot } from './vegetation';
 import { type FieldLamp, addFieldLamp, clearLampField, finishLampField, lampFieldNight } from '../render/lampField';
@@ -106,7 +106,9 @@ export function buildProps(net: RoadNetwork, collision: CollisionWorld, seed = 2
   let towerIdx = 0;
 
   // the new city fabric owns every planned block; the old generators keep the rest
-  const city = buildCity(collision, { streetHalf });
+  const edgeRows = outskirtHouses(net);
+  const city = buildCity(collision, { streetHalf, outskirts: edgeRows.houses });
+  for (const t of edgeRows.trees) treeSpots.push({ x: t.x, z: t.z, context: 'backyard', scale: 0.9 + rng() * 0.4 });
   group.add(city.group);
   for (const t of city.yardTrees) treeSpots.push({ x: t.x, z: t.z, context: 'backyard', scale: 0.9 + rng() * 0.5 });
   const colEdgeIdx = (x: number): number => colEdges.indexOf(x);
@@ -206,6 +208,20 @@ export function buildProps(net: RoadNetwork, collision: CollisionWorld, seed = 2
   for (let i = 0; i < 50; i++) treeSpots.push({ x: -960 + rng() * 300, z: 300 + rng() * 340, context: 'park', scale: 1 + rng() * 0.5 });
   for (let i = 0; i < 50; i++) treeSpots.push({ x: 760 + rng() * 220, z: -300 + rng() * 900, context: 'park', scale: 1 + rng() * 0.5 });
   for (let i = 0; i < 40; i++) treeSpots.push({ x: -800 + rng() * 1600, z: -560 + rng() * 40, kind: 'spruce', scale: 0.8 + rng() * 0.4 });
+  {
+    // naturalised planting between the Frontage Rd and the 401 noise wall
+    const r = mulberry32(4401);
+    for (let i = 0; i < 150; i++) {
+      const x = -740 + r() * 1480;
+      if (x < -580 && x > -760) continue; // DriveTest lot
+      treeSpots.push({ x, z: -436 + Math.pow(r(), 1.6) * 34, ...(r() < 0.3 ? { kind: 'spruce' as const } : { context: 'park' as const }), scale: 0.55 + r() * 0.6 });
+    }
+  }
+  {
+    // the leafy blocks between the last street and the Gardiner
+    const r = mulberry32(5802);
+    for (let i = 0; i < 190; i++) treeSpots.push({ x: -760 + r() * 1540, z: 582 + r() * 95, context: r() < 0.75 ? 'backyard' : 'park', scale: 0.8 + r() * 0.5 });
+  }
   // streetscape: dressed block faces (lights, tree pits, post-and-rings, bins,
   // hydrants, pay machines, A-frames). Queen's lights hang on the streetcar
   // poles (overhead.ts), so its block faces get none of their own.
@@ -217,7 +233,15 @@ export function buildProps(net: RoadNetwork, collision: CollisionWorld, seed = 2
   });
   const rb = furn.roundaboutIsland(600, -150, 13);
   for (const s of rb) treeSpots.push({ x: s.x, z: s.z, context: 'residential', scale: s.scale });
-  bushes.push({ x: 600, z: -150, s: 1.6 });
+  {
+    // the roundabout's planting: grasses and low shrubs in drifts, so drivers cannot see straight across
+    const r = mulberry32(88);
+    for (let i = 0; i < 64; i++) {
+      const a = r() * Math.PI * 2;
+      const d = Math.sqrt(r()) * 8.6;
+      bushes.push({ x: 600 + Math.cos(a) * d, z: -150 + Math.sin(a) * d, s: 0.75 + r() * 0.8 * (1.25 - d / 9) });
+    }
+  }
   // cull trees that landed on pavement
   const inFootprint = (x: number, z: number): boolean => {
     for (const f of city.footprints) {

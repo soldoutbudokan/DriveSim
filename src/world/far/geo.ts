@@ -84,7 +84,7 @@ export function islandSouthZ(x: number): number {
 export const HWY = { zEB: -460, zWB: -620, loopX: 840, loopOuter: 965 };
 
 /** Play area (left empty by the backdrop). */
-export const PLAY: Rect = { x0: -760, z0: -700, x1: 760, z1: 620 };
+export const PLAY: Rect = { x0: -760, z0: -700, x1: 760, z1: 668 };
 
 /** Where the waterfront land strip starts south of the play area. */
 export const WATERFRONT_Z0 = 640;

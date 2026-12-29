@@ -60,7 +60,7 @@ export interface BlockFaceOpts {
 
 export interface BlockFaceResult {
   /** Trunk positions for street trees (tree pits on main streets, boulevard on residential). */
-  treePits: Array<{ x: number; z: number }>;
+  treePits: Array<{ x: number; z: number; y: number }>;
   /** Light / utility poles placed on this face (for span wires, signs, banners). */
   poles: PoleRef[];
 }
@@ -96,7 +96,7 @@ export function dressBlockFace(furn: Furniture, opts: BlockFaceOpts): BlockFaceR
   const s0 = Math.min(opts.s0, opts.s1);
   const s1 = Math.max(opts.s0, opts.s1);
   const half = side > 0 ? edge.halfL : edge.halfR;
-  const treePits: Array<{ x: number; z: number }> = [];
+  const treePits: Array<{ x: number; z: number; y: number }> = [];
   const poles: PoleRef[] = [];
   const L = s1 - s0;
   if (L < 6) return { treePits, poles };
@@ -173,9 +173,9 @@ export function dressBlockFace(furn: Furniture, opts: BlockFaceOpts): BlockFaceR
         const kind: PitKind = r < 0.35 ? 'grate' : r < 0.75 ? 'open' : 'pebble';
         furn.treePit(f.x, f.z, hAlong(f), f.y, kind, kind === 'grate' ? 1.2 : 1.3);
         // ~20 % of pits stand empty (dead tree removed)
-        if (rng() > 0.2) treePits.push({ x: f.x, z: f.z });
+        if (rng() > 0.2) treePits.push({ x: f.x, z: f.z, y: f.y });
       } else if (rng() > 0.1) {
-        treePits.push({ x: f.x, z: f.z });
+        treePits.push({ x: f.x, z: f.z, y: f.y });
       }
     }
   }
@@ -304,7 +304,7 @@ export interface DressNetworkOpts {
  * through a "not on the sidewalk" filter) and the poles placed.
  */
 export function dressNetwork(net: RoadNetwork, furn: Furniture, rng: () => number, opts: DressNetworkOpts = {}): BlockFaceResult {
-  const treePits: Array<{ x: number; z: number }> = [];
+  const treePits: Array<{ x: number; z: number; y: number }> = [];
   const poles: PoleRef[] = [];
   const endGap = (n: NodeRT): number => {
     if (n.edges.length <= 1) return 2;

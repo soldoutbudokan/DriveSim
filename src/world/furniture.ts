@@ -83,6 +83,8 @@ function ensureMats(): void {
   plain('yellowMachine', 0xe8a020, 0.55, 0.2);
   plain('track', 0x2a2a2a, 0.9, 0.1);
   plain('boardwalk', 0x8a6a48, 0.9, 0);
+  plain('soil', 0x3a2c20, 1, 0);
+  plain('apron', 0x5a3a30, 0.9, 0);
   plain('shelterFrame', 0x2f3338, 0.5, 0.6);
   mats.set('shelterGlass', new THREE.MeshPhysicalMaterial({ color: 0xaac4d4, transparent: true, opacity: 0.32, roughness: 0.05, metalness: 0.1, side: THREE.DoubleSide, depthWrite: false }));
   const lamp = new THREE.MeshStandardMaterial({ color: 0xf4f0e4, emissive: new THREE.Color(0xffd29a), emissiveIntensity: 0, roughness: 0.4 });
@@ -488,9 +490,11 @@ export class Furniture {
   roundaboutIsland(cx: number, cz: number, r: number): TreeSpotLike[] {
     const b = this.batch;
     // truck apron (darker concrete ring) + raised curb + landscaped mound
-    b.add('concrete', new THREE.RingGeometry(r - 3.2, r - 0.2, 40), cx, 0.06, cz, 0, 1, 1, 1, -Math.PI / 2);
-    b.add('concrete', new THREE.CylinderGeometry(r - 3.2, r - 3.2, 0.3, 40), cx, 0.15, cz);
-    b.add('boardwalk', new THREE.CylinderGeometry(r - 3.4, r - 3.6, 0.2, 40), cx, 0.4, cz); // mulch bed (brown)
+    b.add('apron', new THREE.RingGeometry(r - 3.2, r - 0.2, 64, 1), cx, 0.06, cz, 0, 1, 1, 1, -Math.PI / 2);
+    // granite kerb, then a soft planted mound
+    b.add('concrete', new THREE.CylinderGeometry(r - 3.2, r - 3.14, 0.22, 64), cx, 0.11, cz);
+    const mound = new THREE.SphereGeometry(1, 40, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(r - 3.5, 0.2, r - 3.5);
+    b.add('soil', mound, cx, 0.2, cz);
     b.add('poleGrey', new THREE.CylinderGeometry(0.05, 0.05, 4.5, 8), cx, 2.5, cz);
     b.add('concrete', new THREE.BoxGeometry(2.4, 0.5, 0.3), cx, 0.75, cz + r - 5.2);
     this.collision.addCircle({ x: cx, z: cz, r: r - 3.2, tag: 'island' });

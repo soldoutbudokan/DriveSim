@@ -155,8 +155,11 @@ vec3 garments(float x, float y, float seed, float fw, out float cover) {
 // salon / bright service, 4 vacant.
 vec3 roomColor(vec2 p, vec3 rd, vec4 room, float depth, float seed, float kind, float lit, float fw, out float hitZ) {
   rd.z = max(rd.z, 0.02);
-  float tx = rd.x > 0.0 ? (room.y - p.x) / rd.x : (room.x - p.x) / min(rd.x, -1e-4);
-  float ty = rd.y > 0.0 ? (room.w - p.y) / rd.y : (room.z - p.y) / min(rd.y, -1e-4);
+  // behind a slab edge or bulkhead the eye point can sit outside the room; the
+  // walls would then be hit at negative distances and the falloff would explode
+  p = clamp(p, room.xz + 0.002, room.yw - 0.002);
+  float tx = rd.x > 0.0 ? (room.y - p.x) / max(rd.x, 1e-4) : (room.x - p.x) / min(rd.x, -1e-4);
+  float ty = rd.y > 0.0 ? (room.w - p.y) / max(rd.y, 1e-4) : (room.z - p.y) / min(rd.y, -1e-4);
   float tz = depth / rd.z;
   float t = min(min(tx, ty), tz);
   vec3 h = vec3(p, 0.0) + rd * t;
@@ -368,7 +371,7 @@ CitySurf evalCity(vec2 uv, vec2 duvx, vec2 duvy, float fw, out vec2 dh) {
   float streak = cnoise(vec2((wp.x - wp.z) * 2.3, wp.y * 0.12 + seed));
   if (type == 0 || type == 1 || type == 18) {
     vec2 id;
-    float detail = 1.0 - smoothstep(0.012, 0.045, fw);
+    float detail = 1.0 - smoothstep(0.016, 0.058, fw);
     float m = brickH(uv, fw, id);
     vec2 idx; vec2 idy;
     float mx = brickH(uv + duvx, fw, idx);
@@ -379,11 +382,11 @@ CitySurf evalCity(vec2 uv, vec2 duvx, vec2 duvy, float fw, out vec2 dh) {
     vec3 mortar = vec3(0.5, 0.47, 0.42) * (0.85 + 0.15 * macro);
     if (type == 0 || type == 18) {
       // a century of soot: fired clay is browner and darker than a paint chip
-      tint = mix(vec3(dot(tint, vec3(0.3, 0.55, 0.15))), tint, 0.84) * vec3(0.8, 0.82, 0.84);
+      tint = mix(vec3(dot(tint, vec3(0.3, 0.55, 0.15))), tint, 0.88) * vec3(0.82, 0.785, 0.73);
       vec3 b = tint * (0.8 + 0.36 * r);
       b = mix(b, b * vec3(1.1, 0.9, 0.82), r2 * 0.45);
       if (r2 > 0.93) b *= 0.62; // clinkers
-      vec3 avg = mix(tint * 0.98, mortar, 0.19);
+      vec3 avg = mix(tint * 0.95, mortar * vec3(0.86, 0.82, 0.76), 0.15);
       s.albedo = mix(avg, mix(mortar, b, m), detail);
       s.rough = mix(0.95, 0.86, m);
     } else {
@@ -394,7 +397,18 @@ CitySurf evalCity(vec2 uv, vec2 duvx, vec2 duvy, float fw, out vec2 dh) {
       s.albedo = mix(tint * 0.97, mix(painted, mix(mortar, under, m), peel), detail);
       s.rough = mix(0.62, 0.88, peel);
     }
-    s.albedo *= 0.92 + 0.16 * macro;
+    s.albedo *= 0.86 + 0.28 * macro;
+    if (type != 1) {
+      // batches of brick, repointed areas and weather-stained courses: what
+      // keeps a big plain wall from reading as one flat colour down the street
+      float lot = cnoise(vec2((wp.x + wp.z) * 1.1 + seed * 7.0, wp.y * 2.6));
+      float course = cnoise(vec2((wp.x + wp.z) * 0.35, wp.y * 9.0 + seed));
+      s.albedo *= 0.88 + 0.16 * lot + 0.1 * course;
+      vec2 rp = vec2((wp.x + wp.z) * 0.22 + seed, wp.y * 0.34);
+      float fix = step(0.86, ch12(floor(rp) + seed)) * smoothstep(0.0, 0.03, min(fract(rp.x), fract(rp.y)));
+      s.albedo = mix(s.albedo, s.albedo * vec3(1.16, 1.1, 1.05), fix * 0.6);
+      s.albedo *= mix(0.74, 1.0, smoothstep(0.0, 1.6, wp.y)); // splash and salt at the base
+    }
     s.albedo *= 1.0 - 0.12 * smoothstep(0.55, 0.85, streak) * (1.0 - step(0.5, float(type)));
     if (type == 18) {
       // faded painted ghost sign over the brick
@@ -764,7 +778,7 @@ diffuseColor.rgb = cs.albedo;`,
 if (cs.glass > 0.5) { material.specularColor = cs.f0; material.specularF90 = 1.0; }`,
       );
   };
-  m.customProgramCacheKey = () => 'city-v1';
+  m.customProgramCacheKey = () => 'city-v2';
   shared = m;
   return m;
 }

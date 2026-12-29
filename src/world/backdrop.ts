@@ -18,6 +18,7 @@
 import * as THREE from 'three';
 import { buildBlobs, canopyColor, type BlobSpot } from './far/blobTrees';
 import { BoxInstances, FacadeMeshBuilder, FacadeStyle, setFacadeNight } from './far/facade';
+import { buildFarTrees, type TreeSpot } from './vegetation';
 import { CITYPLACE, DOWNTOWN, FAR_ART_Z, FAR_GRID, HWY, PLAY, WATERFRONT_Z0, hash2, inRect, type Rect } from './far/geo';
 import { buildFarGround, type GroundSample } from './far/ground';
 import { buildOuterClusters } from './far/towers';
@@ -117,15 +118,15 @@ export function buildBackdrop(group: THREE.Group, rng: () => number, keepOut: Re
       case 'park':
         return { color: n < 0.5 ? 0x4c6a32 : 0x56733a, streets: 0 };
       case 'corridor':
-        return { color: 0x667a44, streets: 0 };
+        return { color: 0x4c6034, streets: 0 };
       case 'industrial':
         return { color: n < 0.5 ? 0x7e7b74 : 0x8a867e, streets: 1 };
       case 'paved':
         return { color: 0x8a8780, streets: 1 };
       case 'bungalow':
-        return { color: n < 0.5 ? 0x66783f : 0x6e7a4a, streets: 1 };
+        return { color: n < 0.5 ? 0x4b5a31 : 0x526038, streets: 1 };
       default:
-        return { color: n < 0.5 ? 0x5f6c45 : 0x6a7450, streets: 1 };
+        return { color: n < 0.5 ? 0x475631 : 0x4e5c38, streets: 1 };
     }
   };
   // non-overlapping rectangles around the play area and the two 401 loops
@@ -148,6 +149,7 @@ export function buildBackdrop(group: THREE.Group, rng: () => number, keepOut: Re
   const roofs: Array<{ x: number; z: number; y: number; w: number; d: number; h: number; rot: number; c: number }> = [];
   const nearTrees: BlobSpot[] = [];
   const farTrees: BlobSpot[] = [];
+  const realTrees: TreeSpot[] = [];
   const tree = (x: number, z: number, r: number, h: number, color: number): void => {
     const d = playDist(x, z);
     if (d > CANOPY_D) {
@@ -156,7 +158,8 @@ export function buildBackdrop(group: THREE.Group, rng: () => number, keepOut: Re
       if (hash2(x, z, 11) > keep) return;
       const s = 1 + (1 / keep - 1) * 0.45;
       farTrees.push({ x, z, r: r * s, h: h * Math.min(1.5, s), color });
-    } else if (d < 650) nearTrees.push({ x, z, r, h, color });
+    } else if (d < 210) realTrees.push({ x, z, context: 'residential', height: Math.max(6, h * 1.35) });
+    else if (d < 650) nearTrees.push({ x, z, r, h, color });
     else farTrees.push({ x, z, r, h, color });
   };
 
@@ -299,9 +302,11 @@ export function buildBackdrop(group: THREE.Group, rng: () => number, keepOut: Re
   };
   buildOuterClusters(fb, boxes, Math.floor(rng() * 1e6), blocked);
 
+  console.info(`DriveSim backdrop: ${realTrees.length} near trees, ${nearTrees.length} + ${farTrees.length} canopy blobs`);
   boxes.build(root, 3500, 'backdropBoxes');
   fb.build(root, 'backdropLandmarks');
   buildRoofs(root, roofs, 3500);
+  buildFarTrees(realTrees, root, 414);
   buildBlobs(root, nearTrees, rng, 'backdropTreesNear', 3500, 1);
   buildBlobs(root, farTrees, rng, 'backdropTreesFar', 3500, 0);
 

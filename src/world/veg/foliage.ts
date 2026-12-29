@@ -165,6 +165,8 @@ const LEAF_MAP = /* glsl */ `
   // (eroding scales alpha, so leaf edges thin first and the card vanishes edge-on)
   diffuseColor.a *= la * mix( 0.2, 1.0, smoothstep( 0.1, 0.45, facing ) );
   vegTrans = 1.0 - twig;
+  // leaves right in front of the lens thin out instead of filling the frame
+  diffuseColor.a *= smoothstep( 0.9, 4.2, length( vViewPosition ) );
 }
 `;
 

@@ -45,10 +45,10 @@ uniform vec2 uCamXZ;
 uniform float uTexel;
 const float CLOUD_BASE = 1450.0;
 const float CLOUD_TOP = 2350.0;
-const float SHAPE_TILE = 1900.0;
-const float DETAIL_TILE = 540.0;
+const float SHAPE_TILE = 2400.0;
+const float DETAIL_TILE = 700.0;
 // extinction of dense cumulus, per metre
-const float SIGMA = 0.045;
+const float SIGMA = 0.032;
 const float CLOUD_TILE = ${(CLOUD_TILE_KM * 1000).toFixed(1)};
 
 float hash12(vec2 p) {
@@ -61,7 +61,7 @@ float remap(float v, float a, float b, float c, float d) { return c + (v - a) / 
 // weather coverage 0..1 of the cumulus field at a point (metres, wind-moved);
 // soft-edged, so the 3D noise (not the map) shapes each cloud's outline
 float cloudCover(vec2 xz, float lod) {
-  vec2 uv = xz / (CLOUD_TILE * 0.95);
+  vec2 uv = xz / (CLOUD_TILE * 1.25);
   vec4 m = textureLod(uCloudMap, uv, lod);
   float v = m.r * 0.9 + (m.b - 0.5) * 1.1 + (m.g - 0.5) * 0.16;
   float th = mix(1.3, 0.25, uCloudCover);
@@ -91,10 +91,10 @@ float cloudDensity(vec3 p, float lod, bool detail) {
   vec3 dn2 = textureLod(uCloudNoise, p / 173.0 + vec3(0.37, 0.0, 0.61), lod * 0.6).gba;
   float hfn = dn.x * 0.5 + dn.y * 0.22 + dn.z * 0.1 + (dn2.x * 0.6 + dn2.y * 0.4) * 0.26;
   hfn = mix(1.0 - hfn, hfn, clamp(hf * 5.0, 0.0, 1.0));
-  float ero = mix(0.34, 0.74, clamp(hf * 2.5, 0.0, 1.0));
+  float ero = mix(0.3, 0.62, clamp(hf * 2.5, 0.0, 1.0));
   float dens = clamp(remap(base, hfn * ero, 1.0, 0.0, 1.0), 0.0, 1.0);
   // thin, wispy margins around a dense core
-  return dens * smoothstep(0.0, 0.16, dens) * 1.5;
+  return dens * smoothstep(0.0, 0.3, dens) * 1.6;
 }
 
 // conservative "might there be cloud here" test for the coarse steps: the
@@ -141,7 +141,7 @@ void main() {
   vec3 d = vec3(cos(az) * h, y, sin(az) * h);
   float mu = dot(d, uSunDir);
   vec3 zen = texture2D(uSkyLut, vec2(0.5, 1.0)).rgb * uSkyScale;
-  vec3 wind = vec3(uCloudOffset.x, 0.0, uCloudOffset.y) * (CLOUD_TILE * 0.95);
+  vec3 wind = vec3(uCloudOffset.x, 0.0, uCloudOffset.y) * (CLOUD_TILE * 1.25);
   vec3 cam = vec3(uCamXZ.x, 2.0, uCamXZ.y) + wind;
   float tB = CLOUD_BASE / y;
   float tT = min(CLOUD_TOP / y, tB + 9000.0);
