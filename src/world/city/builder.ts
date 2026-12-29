@@ -14,8 +14,21 @@
  */
 
 import * as THREE from 'three';
+import { registerLod } from '../../render/lodDraw';
 
-const CELL = 300;
+const CELL = 130;
+
+/**
+ * Draw distances (m) a face can have, farthest first. A face is shed once its
+ * thin side is under about a pixel: reveals, glazing bars and brackets go
+ * long before the walls they sit in.
+ */
+const REACH = [1e6, 700, 420, 260, 170, 110, 70, 45];
+function reachStep(thin: number): number {
+  const d = thin * 1500;
+  for (let i = REACH.length - 1; i > 0; i--) if (d <= REACH[i]) return i;
+  return 0;
+}
 
 /** Surface codes understood by the city material. Keep in sync with cityMaterial.ts. */
 export const enum Surf {
@@ -50,7 +63,8 @@ interface Bucket {
   uv: number[];
   tint: number[];
   surf: number[];
-  idx: number[];
+  /** One index list per draw-distance step. */
+  idx: number[][];
   verts: number;
 }
 
@@ -79,7 +93,7 @@ export class CityBuilder {
     this.cellKey = key;
     let b = this.buckets.get(key);
     if (!b) {
-      b = { pos: [], nor: [], uv: [], tint: [], surf: [], idx: [], verts: 0 };
+      b = { pos: [], nor: [], uv: [], tint: [], surf: [], idx: REACH.map(() => []), verts: 0 };
       this.buckets.set(key, b);
     }
     this.cur = b;
@@ -143,7 +157,8 @@ export class CityBuilder {
     this.vert(bk, c, uc, nx, ny, nz);
     this.vert(bk, d, ud, nx, ny, nz);
     this.sSeed = seed;
-    bk.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    const thin = Math.min(Math.hypot(e1x, e1y, e1z), Math.hypot(e2x, e2y, e2z));
+    bk.idx[reachStep(thin)].push(base, base + 1, base + 2, base, base + 2, base + 3);
     this.tris += 2;
   }
 
@@ -163,7 +178,7 @@ export class CityBuilder {
     this.vert(bk, a, ua, nx, ny, nz);
     this.vert(bk, b, ub, nx, ny, nz);
     this.vert(bk, c, uc, nx, ny, nz);
-    bk.idx.push(base, base + 1, base + 2);
+    bk.idx[reachStep(Math.sqrt(l))].push(base, base + 1, base + 2);
     this.tris += 1;
   }
 
@@ -221,7 +236,19 @@ export class CityBuilder {
       g.setAttribute('uv', new THREE.Float32BufferAttribute(b.uv, 2));
       g.setAttribute('aTint', new THREE.BufferAttribute(new Uint8Array(b.tint), 3, true));
       g.setAttribute('aSurf', new THREE.BufferAttribute(new Uint8Array(b.surf), 4, false));
-      g.setIndex(b.verts > 65535 ? new THREE.Uint32BufferAttribute(b.idx, 1) : new THREE.Uint16BufferAttribute(b.idx, 1));
+      const total = b.idx.reduce((a, l) => a + l.length, 0);
+      const idx = b.verts > 65535 ? new Uint32Array(total) : new Uint16Array(total);
+      const reach: number[] = [];
+      const count: number[] = [];
+      let at = 0;
+      b.idx.forEach((l, i) => {
+        if (!l.length) return;
+        idx.set(l, at);
+        at += l.length;
+        reach.push(REACH[i]);
+        count.push(at);
+      });
+      g.setIndex(new THREE.BufferAttribute(idx, 1));
       g.computeBoundingSphere();
       g.computeBoundingBox();
       const m = new THREE.Mesh(g, material);
@@ -232,6 +259,7 @@ export class CityBuilder {
       m.matrixAutoUpdate = false;
       m.updateMatrix();
       group.add(m);
+      registerLod(m, reach, count);
       out.push(m);
     }
     this.buckets.clear();

@@ -13,12 +13,13 @@ import { cityUniforms } from '../world/city/cityMaterial';
 import { Cockpit, DRIVER_EYE } from '../vehicle/cockpit';
 import { TreeField } from '../world/veg/field';
 import { WetMirror } from '../render/wetMirror';
+import { setLodBias, updateLod } from '../render/lodDraw';
 import { fogUniforms } from '../render/atmoFog';
-import { SunShadows } from '../render/sunShadows';
+import { SHADOW_LAYER, SunShadows } from '../render/sunShadows';
 import { PostStack, type ToneMap } from '../render/postStack';
 import { CityProbe } from '../render/cityProbe';
 import { SkySystem, SUN_E } from '../weather/sky';
-import { SkyDome } from '../weather/skyDome';
+import { ENV_SIZE, SkyDome } from '../weather/skyDome';
 import { WeatherSystem } from '../weather/weather';
 import { Input } from '../controls/input';
 import { Vehicle, type GroundSample, type VehiclePose } from '../vehicle/vehicle';
@@ -85,6 +86,11 @@ export class Engine {
   playerVisual!: CarVisual;
   headlightL!: THREE.SpotLight;
   headlightR!: THREE.SpotLight;
+  /**
+   * Follows the car but is not part of it: views that hide the car would
+   * otherwise change the light count, and with it every lit program.
+   */
+  private readonly headlightRig = new THREE.Group();
   minimap: Minimap | null = null;
   traffic: TrafficManager | null = null;
   /** Overlays drawn on the minimap (examiner route, lesson markers). */
@@ -112,7 +118,7 @@ export class Engine {
   steerAssist = true;
   private assistSteer = 0;
   private prevNight = 0;
-  /** HDR post stack (AO, bloom, grade); null on the lowest tier, which renders straight to the screen. */
+  /** HDR post stack (AO, bloom, grade); every tier uses it, with fewer effects lower down. */
   post: PostStack | null = null;
   /** Street-level reflection capture for scene.environment (medium/high tiers). */
   probe: CityProbe | null = null;
@@ -150,6 +156,7 @@ export class Engine {
   private mirrorViewT = 0;
   private cockpit!: Cockpit;
   private cockpitOn = false;
+  private bodyHidden = false;
   private readonly wetMirror = new WetMirror();
   private readonly eye = new THREE.Vector3();
   private rearCam: THREE.PerspectiveCamera;
@@ -159,11 +166,13 @@ export class Engine {
   private hudElapsed = 0;
   /** Per-frame fps sampling for the auto quality tier. */
   fpsSmooth = 60;
+  /** Resolution share chosen by automatic quality (1 = the tier's full resolution). */
+  renderScale = 1;
   private collisionCooldown = 0;
 
   constructor(appEl: HTMLElement, uiEl: HTMLElement, initialTier: Tier = 'medium') {
     this.tier = initialTier;
-    this.renderer = new THREE.WebGLRenderer({ antialias: TIERS[initialTier].antialias, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(renderPixelRatio(initialTier, window.innerWidth, window.innerHeight, devicePixelRatio));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
@@ -215,6 +224,7 @@ export class Engine {
       this.clockPrev = 0;
       if (this.running && !document.hidden) this.raf = requestAnimationFrame(this.frame);
     });
+    this.camera.enableStreetPan(this.renderer.domElement);
     this.input.onFirstGesture(() => this.audio.init());
   }
 
@@ -224,7 +234,7 @@ export class Engine {
       const on = i + 1 < this.shadows.count;
       l.color.copy(this.sun.color);
       l.intensity = on ? this.sun.intensity : 0;
-      l.castShadow = on && this.sun.castShadow;
+      l.castShadow = on;
     });
     const d = this.sky.sunDir;
     const f = fogUniforms;
@@ -248,7 +258,8 @@ export class Engine {
   setQuality(tier: Tier): void {
     this.tier = tier;
     const cfg = TIERS[tier];
-    this.renderer.setPixelRatio(renderPixelRatio(tier, window.innerWidth, window.innerHeight, devicePixelRatio));
+    this.renderer.setPixelRatio(renderPixelRatio(tier, window.innerWidth, window.innerHeight, devicePixelRatio, this.renderScale));
+    setLodBias(cfg.lod);
     const shadowsOn = cfg.shadowMap > 0;
     const shadowsToggled = this.renderer.shadowMap.enabled !== shadowsOn;
     this.renderer.shadowMap.enabled = shadowsOn;
@@ -266,16 +277,11 @@ export class Engine {
       });
     }
     this.weather.particleScale = cfg.particleScale;
-    const usePost = tier !== 'low';
-    const opts = { ao: cfg.ao, bloom: cfg.bloom, samples: cfg.antialias ? 4 : 0 };
-    if (usePost && !this.post) this.post = new PostStack(this.scene, this.camera.camera, opts);
-    else if (usePost && this.post) this.post.configure(opts);
-    else if (!usePost && this.post) {
-      this.post.dispose();
-      this.post = null;
-    }
+    const opts = { ao: cfg.ao, bloom: cfg.bloom, samples: cfg.samples };
+    if (!this.post) this.post = new PostStack(this.scene, this.camera.camera, opts);
+    else this.post.configure(opts);
     // the probe itself is created lazily by the frame loop
-    this.probeSize = tier === 'low' ? 0 : tier === 'high' ? 128 : 64;
+    this.probeSize = tier === 'low' ? 0 : ENV_SIZE;
     if (this.probeSize === 0 && this.probe) {
       this.probe.dispose();
       this.probe = null;
@@ -314,6 +320,8 @@ export class Engine {
     // real spotlights for night driving
     this.headlightL = new THREE.SpotLight(0xfff3d0, 0, 60, 0.42, 0.45, 1.2);
     this.headlightR = new THREE.SpotLight(0xfff3d0, 0, 60, 0.42, 0.45, 1.2);
+    this.headlightRig.clear();
+    this.scene.add(this.headlightRig);
     for (const [light, side] of [
       [this.headlightL, -0.62] as const,
       [this.headlightR, 0.62] as const,
@@ -321,14 +329,15 @@ export class Engine {
       light.position.set(side, 0.7, this.vehicle.p.length / 2 - 0.1);
       const target = new THREE.Object3D();
       target.position.set(side * 0.5, 0.15, 14);
-      built.root.add(target);
+      this.headlightRig.add(target);
       light.target = target;
-      built.root.add(light);
+      this.headlightRig.add(light);
     }
     this.cockpit?.dispose();
     this.cockpit = new Cockpit(color);
     built.chassis.add(this.cockpit.group);
     this.cockpitOn = false;
+    this.bodyHidden = false;
     this.scene.add(built.root);
   }
 
@@ -341,6 +350,13 @@ export class Engine {
     this.playerVisual.root.traverse((o) => {
       if (o.name === 'cabin-hidden') o.visible = !on;
     });
+  }
+
+  /** In the street view the car is only its shadow: the lens sits on its roof. */
+  private setBodyHidden(on: boolean): void {
+    if (on === this.bodyHidden) return;
+    this.bodyHidden = on;
+    this.playerVisual.root.traverse((o) => o.layers.set(on ? SHADOW_LAYER : 0));
   }
 
   /** Weather-aware ground query passed to vehicle physics. */
@@ -548,7 +564,7 @@ export class Engine {
     const dt = Math.min(elapsed, 0.1);
     this.clockPrev = tMs;
     const fps = elapsed > 0 ? 1 / elapsed : 60;
-    this.fpsSmooth += (fps - this.fpsSmooth) * (1 - Math.exp(-elapsed * 3));
+    if (elapsed < 0.2) this.fpsSmooth += (fps - this.fpsSmooth) * (1 - Math.exp(-elapsed * 3));
 
     this.input.setEnabled(this.hooks.inputEnabled?.() ?? true);
     this.input.update(dt, { speed: this.vehicle.speed, steerLimit: this.vehicle.steerLimitFor(0.7) });
@@ -600,6 +616,7 @@ export class Engine {
         this.probeWasOn = probeOn;
       }
       this.scene.environmentIntensity = 1.0;
+      updateLod(cp);
       this.world.viewFrom?.(cp.x, cp.z);
       this.world.setNight?.(this.sky.nightFactor);
       this.world.setWetness?.(this.weather.wetness);
@@ -612,10 +629,11 @@ export class Engine {
       this.hooks.tick?.(dt);
     }
 
-    const newTier = this.paused ? null : this.autoQuality.evaluate(elapsed, this.fpsSmooth);
-    if (newTier) {
-      this.setQuality(newTier);
-      this.hud.toast(`Graphics auto-adjusted to ${newTier}.`, 'info');
+    const change = this.paused ? null : this.autoQuality.evaluate(elapsed, this.fpsSmooth);
+    if (change) {
+      this.renderScale = change.scale;
+      if (change.tierChanged) this.setQuality(change.tier);
+      else this.onResize();
     }
 
     this.render(dt);
@@ -630,6 +648,8 @@ export class Engine {
     this.playerVisual.root.rotation.set(0, v.heading, 0);
     // pitch the whole car with road grade
     this.playerVisual.root.rotation.x = -Math.asin(clamp(v.pitchSlope, -0.4, 0.4));
+    this.headlightRig.position.copy(this.playerVisual.root.position);
+    this.headlightRig.rotation.copy(this.playerVisual.root.rotation);
     this.playerVisual.update(
       dt,
       this.simTime,
@@ -653,6 +673,7 @@ export class Engine {
     // camera + sun follow
     const inCar = this.camera.mode === 'cockpit' && !this.camera.showcase && !this.camera.orbiting;
     this.setCockpitView(inCar);
+    this.setBodyHidden(this.camera.mode === 'street' && !this.camera.showcase && !this.camera.orbiting);
     if (inCar) {
       this.playerVisual.root.updateMatrixWorld(true);
       this.playerVisual.built.chassis.localToWorld(this.eye.copy(DRIVER_EYE));
@@ -812,11 +833,22 @@ export class Engine {
   }
 
   private onResize(): void {
-    this.renderer.setPixelRatio(renderPixelRatio(this.tier, window.innerWidth, window.innerHeight, devicePixelRatio));
+    this.renderer.setPixelRatio(renderPixelRatio(this.tier, window.innerWidth, window.innerHeight, devicePixelRatio, this.renderScale));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.resizePost();
     this.camera.camera.aspect = window.innerWidth / window.innerHeight;
     this.camera.camera.updateProjectionMatrix();
+  }
+
+  /** Compile every material in the scene off the main thread, before the first frame needs them. */
+  async precompile(): Promise<void> {
+    if (!this.post) return;
+    // programs depend on the target they draw into: use the real one
+    this.renderer.setRenderTarget(this.post.sceneRT);
+    const done = this.renderer.compileAsync(this.scene, this.camera.camera);
+    this.renderer.setRenderTarget(null);
+    // never hold the game back for a driver that does not report readiness
+    await Promise.race([done, new Promise((r) => setTimeout(r, 15000))]);
   }
 
   start(): void {

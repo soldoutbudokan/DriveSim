@@ -17,6 +17,7 @@ import { buildRoadGeometry, type RoadGroup } from './geometry';
 import { junctionPaved } from './road/layout';
 import { ROAD_CANYON_AMBIENT } from './road/surfaces';
 import { SignalSystem, type LightState } from './signals';
+import { syncKit } from './kit';
 import { finishLampField } from '../render/lampField';
 import { cutGroundUnderRoads } from './road/groundMask';
 import { buildProps, type PropsResult } from './props';
@@ -182,6 +183,7 @@ export class CityWorld implements WorldBase {
     this.props.setNight(f);
     this.far.setNight(f);
     this.express.setNight(f);
+    syncKit();
   }
 
   /**
@@ -221,6 +223,7 @@ export class CityWorld implements WorldBase {
         cone.t = Math.min(1, cone.t + dt * 3);
         cone.mesh.rotation.z = (cone.t * Math.PI) / 2.2;
         cone.mesh.position.y = 0.3 - cone.t * 0.18;
+        cone.sync();
       }
     }
   }

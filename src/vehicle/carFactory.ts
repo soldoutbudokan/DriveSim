@@ -26,6 +26,7 @@ import { buildCoach } from './coach';
 import { gapTexture } from './panelGaps';
 import { SEDAN, HATCH, CROSSOVER, SUV, MINIVAN, TAXI, POLICE, PICKUP, VAN, CUTAWAY, type Design } from './designs';
 import type { ShellRes } from './shell';
+import { bakedCar, bakedCarMaterial } from './bakedCar';
 import { silhouette, silhouettePaint } from './silhouette';
 
 export { CAR_DIMS };
@@ -48,9 +49,9 @@ const DESIGNS: Partial<Record<CarKind, Design>> = {
 
 /** LOD switch distances (m): hero detail inside the first, lod1 beyond the second. */
 const LOD_NEAR = 13;
-const LOD_FAR = 42;
+const LOD_FAR = 30;
 /** Beyond this a car is a silhouette with lamps. */
-const LOD_SILHOUETTE = 90;
+const LOD_SILHOUETTE = 130;
 
 /**
  * Paint finish by colour: whites/blacks/reds in traffic are mostly solid
@@ -212,9 +213,18 @@ function buildPassenger(kind: CarKind, design: Design, color: number): BuiltCar 
         ['lod1', LOD_FAR],
       ];
   let steeringWheel: THREE.Object3D | undefined;
+  // plain cars collapse into one baked mesh plus lamps past LOD_FAR
+  const baked = !fleet && kind !== 'ambulance' && kind !== 'truck';
   for (const [res, dist] of levels) {
     const g = passengerGeos(design, res);
     const lvl = new THREE.Group();
+    if (baked && res === 'lod1') {
+      const one = new THREE.Mesh(bakedCar(design), bakedCarMaterial(color));
+      one.castShadow = one.receiveShadow = true;
+      lvl.add(one, new THREE.Mesh(g.lamp, lamp.mat));
+      lod.addLevel(lvl, dist);
+      continue;
+    }
     const body = new THREE.Mesh(g.paint, paint);
     const det = new THREE.Mesh(g.detail, detail);
     const lmp = new THREE.Mesh(g.lamp, lamp.mat);
@@ -261,16 +271,9 @@ function buildPassenger(kind: CarKind, design: Design, color: number): BuiltCar 
   const rimFinish: RimFinish = kind === 'police' ? 'black' : kind === 'van' || kind === 'truck' ? 'steel' : kind === 'ambulance' ? 'silver' : rimFinishFor(seq);
   const wheels: THREE.Object3D[] = [];
   const frontWheels: THREE.Object3D[] = [];
-  const wheelLods: Array<[ShellRes, number]> = hero
-    ? [
-        ['hero', 0],
-        ['lod0', LOD_NEAR * 0.8],
-        ['lod1', LOD_FAR * 0.7],
-      ]
-    : [
-        ['lod0', 0],
-        ['lod1', LOD_FAR * 0.7],
-      ];
+  const wheelLods: Array<[ShellRes, number]> = [['lod0', hero ? LOD_NEAR * 0.8 : 0]];
+  if (hero) wheelLods.unshift(['hero', 0]);
+  if (!baked) wheelLods.push(['lod1', LOD_FAR * 0.7]);
   // wheel stations: [axle z, half track, facing] — dual rear wheels add an
   // inner wheel mounted back to back with the outer one
   const stations: Array<[number, number, number]> = [];
@@ -298,8 +301,9 @@ function buildPassenger(kind: CarKind, design: Design, color: number): BuiltCar 
       else cal.addLevel(new THREE.Object3D(), dist);
     }
     if (!heavy) {
-      spin.addLevel(new THREE.Object3D(), LOD_SILHOUETTE);
-      cal.addLevel(new THREE.Object3D(), LOD_SILHOUETTE);
+      const gone = baked ? LOD_FAR : LOD_SILHOUETTE;
+      spin.addLevel(new THREE.Object3D(), gone);
+      cal.addLevel(new THREE.Object3D(), gone);
     }
     pivot.add(cal);
     pivot.add(spin);

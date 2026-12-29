@@ -10,10 +10,10 @@ describe('spatial geometry batches', () => {
     batch.add('box', box, 10, 0, -20);
     batch.add('box', box, 20, 0, -20);
     batch.add('box', box, 800, 0, -20);
-    const meshes = batch.build(new Map([['box', mat]]), new THREE.Group());
+    const meshes = batch.build(new Map([['box', mat]]), new THREE.Group(), { flatCast: true });
     expect(meshes).toHaveLength(2);
     expect(meshes.every(m => m.material === mat && m.castShadow && m.receiveShadow)).toBe(true);
-    const triangles = (mesh: THREE.Mesh) => mesh.geometry.getAttribute('position').count / 3;
+    const triangles = (mesh: THREE.Mesh) => mesh.geometry.index!.count / 3;
     expect(meshes.reduce((n, mesh) => n + triangles(mesh), 0)).toBe(36);
     const camera = new THREE.PerspectiveCamera(90, 1, 0.1, 1000);
     camera.updateMatrixWorld();

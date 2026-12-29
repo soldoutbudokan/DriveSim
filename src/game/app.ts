@@ -413,6 +413,7 @@ export class GameApp {
   goFreeRoam(): void {
     this.menus.hide();
     this.mode = 'free';
+    this.engine.camera.setMode('street');
     this.coach.reset();
     this.coach.liveCoaching = true;
     this.coach.showFaults = true;
@@ -476,9 +477,11 @@ export class GameApp {
     const e = this.engine;
     if (s.tier === 'auto') {
       e.autoQuality.enabled = true;
+      e.renderScale = e.autoQuality.scale;
       e.setQuality(e.autoQuality.current);
     } else {
       e.autoQuality.enabled = false;
+      e.renderScale = 1;
       e.setQuality(s.tier);
     }
     e.audio.levels = { ...s.audio };

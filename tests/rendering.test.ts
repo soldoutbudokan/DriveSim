@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
+import { renderPixelRatio } from '../src/core/quality';
 import { Engine } from '../src/core/engine';
 import { SunShadows } from '../src/render/sunShadows';
 import type { PostStack } from '../src/render/postStack';
@@ -9,7 +10,7 @@ import { SkySystem } from '../src/weather/sky';
 afterEach(() => vi.unstubAllGlobals());
 
 describe('graphics resource lifecycle', () => {
-  it('sizes the HDR post targets with DPR and frees them when switching to low', () => {
+  it('sizes the HDR post targets with DPR and keeps one stack across tiers', () => {
     vi.stubGlobal('window', { innerWidth: 1920, innerHeight: 1080 });
     vi.stubGlobal('devicePixelRatio', 2);
     let ratio = 1;
@@ -35,16 +36,12 @@ describe('graphics resource lifecycle', () => {
     internal.onResize();
     expect(post.sceneRT.width).toBeCloseTo(3840 * ratio, 0);
     expect(post.sceneRT.height).toBeCloseTo(2160 * ratio, 0);
-    const disposed = vi.fn();
-    post.sceneRT.addEventListener('dispose', disposed);
+    // low keeps the same graded picture and its shadows, at a lower resolution
     engine.setQuality('low');
-    expect(internal.post).toBeNull();
-    expect(disposed).toHaveBeenCalledOnce();
-    expect(renderer.shadowMap.enabled).toBe(false);
-    expect(ratio).toBeCloseTo(1 / 3);
-    engine.setQuality('high');
-    expect(internal.post).not.toBe(post);
-    engine.setQuality('low');
+    expect(internal.post).toBe(post);
+    expect(renderer.shadowMap.enabled).toBe(true);
+    expect(ratio).toBeCloseTo(renderPixelRatio('low', 3840, 2160, 1));
+    expect(post.sceneRT.width).toBeCloseTo(3840 * ratio, 0);
   });
 
   it('releases the old environment render target and reuses the generator', () => {
@@ -65,8 +62,8 @@ describe('graphics resource lifecycle', () => {
   });
 });
 
-describe('shadow map toggling', () => {
-  it('recompiles scene materials only when shadow maps turn on or off', () => {
+describe('changing quality tier', () => {
+  it('never recompiles materials: every tier has the same lights and shadow maps', () => {
     vi.stubGlobal('window', { innerWidth: 1280, innerHeight: 720 });
     vi.stubGlobal('devicePixelRatio', 1);
     const renderer = { setPixelRatio() {}, getPixelRatio: () => 1, shadowMap: { enabled: true } };
@@ -81,12 +78,11 @@ describe('shadow map toggling', () => {
     const v0 = mat.version;
     engine.setQuality('medium'); // shadows stay on
     expect(mat.version).toBe(v0);
-    engine.setQuality('low'); // off: old programs would keep sampling a disposed map
-    expect(renderer.shadowMap.enabled).toBe(false);
-    expect(mat.version).toBe(v0 + 1);
-    engine.setQuality('low');
-    expect(mat.version).toBe(v0 + 1);
-    engine.setQuality('medium'); // back on: programs need USE_SHADOWMAP again
-    expect(mat.version).toBe(v0 + 2);
+    for (const t of ['low', 'high', 'ultra', 'medium'] as const) {
+      engine.setQuality(t);
+      expect(renderer.shadowMap.enabled).toBe(true);
+      expect(engine.shadows.lights.filter((l) => l.castShadow)).toHaveLength(3);
+    }
+    expect(mat.version).toBe(v0);
   });
 });

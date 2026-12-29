@@ -186,6 +186,12 @@ void main() {
 }
 `;
 
+/**
+ * Cube face size of every environment map (sky and street reflections). three
+ * bakes it into each lit program, so two sizes would compile everything twice.
+ */
+export const ENV_SIZE = 128;
+
 export class SkyDome {
   readonly mesh: THREE.Mesh;
   readonly material: THREE.ShaderMaterial;
@@ -327,7 +333,7 @@ export class SkyDome {
     this.envMesh.position.set(0, 0, 0);
     this.pmrem ??= new THREE.PMREMGenerator(renderer);
     const prev = this.envTarget;
-    this.envTarget = this.pmrem.fromScene(this.envScene, 0.0, 0.1, 100);
+    this.envTarget = this.pmrem.fromScene(this.envScene, 0.0, 0.1, 100, { size: ENV_SIZE });
     prev?.dispose();
     this.envHour = sky.hour;
     this.envOvercast = this.overcast;

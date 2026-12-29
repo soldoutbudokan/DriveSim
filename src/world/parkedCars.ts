@@ -14,6 +14,8 @@ import type { EdgeRT, RoadNetwork } from './network';
 import { LANE_W, PARK_W } from './network';
 import { PARKING_BAYS, PXO, STREETCAR_STOPS } from './map';
 import { canvas } from './materials';
+import { SHADOW_LAYER } from '../render/sunShadows';
+import { bakedCar, bakedCarMaterial } from '../vehicle/bakedCar';
 import { passengerGeos } from '../vehicle/passenger';
 import { wheelGeometry } from '../vehicle/wheels';
 import { cellUV, detailMaterial, glassMaterial, lampMaterial, carPaint, ontarioPlate, ontarioSerial } from '../vehicle/carMaterials';
@@ -47,10 +49,14 @@ const PAINTS: Array<[number, number, number]> = [
   [0x6b5a48, 0.5, 2],
 ];
 
-const NEAR = 34;
-const MID = 85;
+const NEAR = 24;
+const MID = 80;
 const FAR = 620;
 const PLATES = 16;
+/** Stand-in for casters that only the shadow maps draw (see SHADOW_LAYER). */
+const SHADOW_ONLY = new THREE.MeshBasicMaterial();
+
+const FOOT = new THREE.Matrix4();
 
 export interface ParkedSpot {
   x: number;
@@ -124,7 +130,8 @@ export class ParkedCars {
   count = 0;
   /** Every car in the order of the spots given. */
   readonly all: Car[] = [];
-  private fleets: Array<{ cars: Car[]; levels: Level[] }> = [];
+  private fleets: Array<{ cars: Car[]; levels: Level[]; foot: THREE.Matrix4 }> = [];
+  private readonly feet: THREE.InstancedMesh;
   private lastX = Infinity;
   private lastZ = Infinity;
 
@@ -149,32 +156,33 @@ export class ParkedCars {
     const plate = plateMaterial(rng);
     const far = silhouetteMaterial();
     const shadowMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.62, depthWrite: false, alphaMap: footprintTexture(), polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-    const shadowOnly = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
-    const flat = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+    // contact shadows for every car in one draw: unit footprints scaled per design
+    this.feet = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0.014, 0), shadowMat, spots.length);
+    this.feet.frustumCulled = false;
+    this.feet.renderOrder = 1;
+    this.feet.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.group.add(this.feet);
     for (const [d, cars] of byKind) {
       if (!cars.length) continue;
       const paint = parkedPaint(d);
       const atlas = lampAtlas(d.name, d.dress.headlamp, d.dress.taillamp);
       const lamp = lampMaterial(atlas.map, atlas.mask).mat;
-      const foot = flat.clone().scale(d.shell.W + 0.7, 1, d.shell.L + 0.7).translate(0, 0.014, 0);
       const near = this.detailed(d, 'lod0');
-      const mid = this.detailed(d, 'lod1');
       const build = (g: ReturnType<ParkedCars['detailed']>, withPlate: boolean): Array<[THREE.BufferGeometry, THREE.Material, boolean]> => [
         [g.paint, paint, false],
         [g.detail, detailMaterial(), false],
         // the ~400-triangle silhouette casts the shadow for the detailed body
-        [silhouette(d), shadowOnly, true],
+        [silhouette(d), SHADOW_ONLY, true],
         [g.lamp, lamp, false],
         ...(withPlate ? ([[g.plate, plate, false]] as Array<[THREE.BufferGeometry, THREE.Material, boolean]>) : []),
         [g.glass, glassMaterial(), false],
-        [foot, shadowMat, false],
       ];
       const levels = [
         this.level(cars.length, build(near, true), far),
-        this.level(cars.length, build(mid, true), far),
-        this.level(cars.length, [[silhouette(d), far, true], [foot, shadowMat, false]], far),
+        this.level(cars.length, [[bakedCar(d), bakedCarMaterial(), false], [silhouette(d), SHADOW_ONLY, true]], far),
+        this.level(cars.length, [[silhouette(d), far, true]], far),
       ];
-      this.fleets.push({ cars, levels });
+      this.fleets.push({ cars, levels, foot: new THREE.Matrix4().makeScale(d.shell.W + 0.7, 1, d.shell.L + 0.7) });
     }
   }
 
@@ -214,7 +222,8 @@ export class ParkedCars {
       g.setAttribute('aVar', vary);
       const m = new THREE.InstancedMesh(g, mat, cap);
       m.instanceMatrix = matrix;
-      if (mat.name.startsWith('paint') || mat === far) m.instanceColor = color;
+      if (mat.name.startsWith('paint') || mat.name === 'baked-car' || mat === far) m.instanceColor = color;
+      if (mat === SHADOW_ONLY) m.layers.set(SHADOW_LAYER);
       m.castShadow = cast;
       m.receiveShadow = !mat.transparent && mat.colorWrite;
       m.frustumCulled = false;
@@ -230,6 +239,7 @@ export class ParkedCars {
     if (!moving && Math.hypot(x - this.lastX, z - this.lastZ) < 3) return;
     this.lastX = x;
     this.lastZ = z;
+    let feet = 0;
     for (const f of this.fleets) {
       for (const l of f.levels) l.n = 0;
       for (const c of f.cars) {
@@ -240,6 +250,7 @@ export class ParkedCars {
         c.m.toArray(l.matrix.array as Float32Array, i * 16);
         c.color.toArray(l.color.array as Float32Array, i * 3);
         l.vary.setXY(i, c.flake, c.plate);
+        if (d < 260) FOOT.multiplyMatrices(c.m, f.foot).toArray(this.feet.instanceMatrix.array as Float32Array, feet++ * 16);
       }
       for (const l of f.levels) {
         l.matrix.needsUpdate = l.color.needsUpdate = l.vary.needsUpdate = true;
@@ -249,6 +260,8 @@ export class ParkedCars {
         }
       }
     }
+    this.feet.count = feet;
+    this.feet.instanceMatrix.needsUpdate = true;
   }
 }
 

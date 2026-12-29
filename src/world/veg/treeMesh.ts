@@ -27,7 +27,7 @@ import { cellUV } from './leafAtlas';
 import { SPECIES } from './species';
 
 /** Fraction of cards kept at each LOD. */
-export const LOD_KEEP = [1, 0.34, 0.1, 0.034] as const;
+export const LOD_KEEP = [1, 0.34, 0.1, 0.026] as const;
 
 /** Bark texture tile (m): width around the trunk, height along it. */
 export const BARK_TILE: [number, number] = [0.55, 1.1];
@@ -205,7 +205,7 @@ function radialFor(lod: number, b: Branch): number {
   const r = b.radii[0];
   if (lod === 0) return b.level === 0 ? 18 : r > 0.12 ? 8 : r > 0.05 ? 6 : r > 0.025 ? 4 : 3;
   if (lod === 1) return b.level === 0 ? 10 : r > 0.1 ? 6 : r > 0.04 ? 4 : 3;
-  return b.level === 0 ? 6 : 4;
+  return b.level === 0 ? 5 : 4;
 }
 
 function includeBranch(lod: number, b: Branch, twigs: boolean): boolean {
@@ -300,7 +300,7 @@ export function buildTreeGeometry(sk: Skeleton, seed: number): TreeGeometry {
     const bark = new Builder();
     sk.branches.forEach((b, bi) => {
       if (!includeBranch(woodLod, b, def.showTwigs)) return;
-      if (lod === 3 && b.level > 1) return;
+      if (lod === 3 && b.level > 0) return;
       tube(bark, b, sk.branchAO[bi], sk.height, {
         radial: radialFor(woodLod, b),
         stride: strideFor(woodLod, b),

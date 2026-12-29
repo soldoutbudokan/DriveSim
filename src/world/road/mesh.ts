@@ -7,8 +7,12 @@
  */
 
 import * as THREE from 'three';
+import { registerLod } from '../../render/lodDraw';
 
 const CELL = 400;
+/** Flat ironwork and seams: small cells, dropped once they are a few pixels tall. */
+const SMALL = new Map([['manhole', 110], ['grate', 90], ['vault', 90], ['tactile', 110], ['seal', 110], ['patch', 170]]);
+const SMALL_CELL = 150;
 
 export interface AttrSpec {
   name: string;
@@ -111,7 +115,8 @@ export class RoadMeshBuilder {
     if (!specs) throw new Error(`RoadMeshBuilder: undeclared layer ${key}`);
     let byCell = this.chunks.get(key);
     if (!byCell) this.chunks.set(key, (byCell = new Map()));
-    const cell = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
+    const size = SMALL.has(key) ? SMALL_CELL : CELL;
+    const cell = `${Math.floor(x / size)},${Math.floor(z / size)}`;
     let c = byCell.get(cell);
     if (!c) byCell.set(cell, (c = new Chunk(specs)));
     return c;
@@ -136,6 +141,8 @@ export class RoadMeshBuilder {
         mesh.matrixAutoUpdate = false;
         mesh.updateMatrix();
         group.add(mesh);
+        const reach = SMALL.get(key);
+        if (reach) registerLod(mesh, [reach], [c.idx.length]);
         out.push(mesh);
       }
     }

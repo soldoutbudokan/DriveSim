@@ -34,7 +34,7 @@ export interface CoachMessage {
   time: number;
 }
 
-export type CameraMode = 'chase' | 'cockpit' | 'top';
+export type CameraMode = 'street' | 'chase' | 'cockpit' | 'top';
 
 export type DriveMode = 'free' | 'lesson' | 'exam' | 'replay';
 

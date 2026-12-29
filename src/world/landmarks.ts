@@ -9,6 +9,7 @@
  */
 
 import * as THREE from 'three';
+import { kitify } from './batch';
 import { mulberry32 } from '../core/math';
 import { buildCnTower } from './far/cntower';
 import { BoxInstances, FacadeMeshBuilder, FacadeStyle, facadeMaterial, setFacadeNight } from './far/facade';
@@ -163,6 +164,7 @@ export function buildFarCity(net: RoadNetwork, express: RoadNetwork): FarCityHan
   const landmarks = buildLandmarks(group, mulberry32(416));
   const backdrop = buildBackdrop(group, mulberry32(417), PLAY);
   const highway = buildHighwayDressing(net, express, group, mulberry32(418));
+  kitify(group, 'far');
   return {
     group,
     setNight(f: number): void {

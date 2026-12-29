@@ -209,7 +209,6 @@ export class SkySystem {
     sun.position.copy(this.sunPos);
     sun.color.copy(p.sunColor);
     sun.intensity = p.sunIntensity;
-    sun.castShadow = p.sunIntensity > 0.05;
 
     // a waxing gibbous moon high in the south-east at night
     this.moonDir.set(0.45, 0.62, 0.64).normalize();

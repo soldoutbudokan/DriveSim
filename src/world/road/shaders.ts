@@ -46,6 +46,8 @@ uniform sampler2D uRNoise;
 uniform float uWet;
 uniform float uSnow;
 
+// pow() with a negative base is undefined in GLSL (NaN on Metal): square explicitly
+float rSq(float x) { return x * x; }
 float rHash12(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
   p3 += dot(p3, p3.yzx + 33.33);
@@ -193,12 +195,12 @@ void roadSurface() {
   if (isLane || isTrack) {
     float wander = (rNL(vec2(s * 0.013, seed)).g - 0.5) * 0.25;
     float dl = abs(loc + wander);
-    wheel = exp(-pow((dl - 0.8) / 0.3, 2.0));
-    oil = exp(-pow(loc / 0.24, 2.0)) * smoothstep(0.35, 0.7, rNL(vec2(s * 0.09, lat * 0.2 + seed)).b);
+    wheel = exp(-rSq((dl - 0.8) / 0.3));
+    oil = exp(-rSq(loc / 0.24)) * smoothstep(0.35, 0.7, rNL(vec2(s * 0.09, lat * 0.2 + seed)).b);
   } else if (kind < 1.5) {
     // parking lane: drips where cars sit
     float bay = fract(s / 6.4 + seed);
-    oil = exp(-pow(loc / 0.5, 2.0)) * exp(-pow((bay - 0.5) / 0.18, 2.0)) * 0.8;
+    oil = exp(-rSq(loc / 0.5)) * exp(-rSq((bay - 0.5) / 0.18)) * 0.8;
   } else if (isJunction) {
     wheel = 0.35 * smoothstep(0.3, 0.7, nzC.g);
   }
@@ -303,7 +305,7 @@ void roadSurface() {
     crackDark = max(crackDark, rBand(cr, 0.004, wl) * crSeg);
     sealant = max(sealant, rBand(rl - 0.09, 0.025, wl) * smoothstep(0.45, 0.6, rNL(vec2(s * 0.006, sideId + 3.0)).g));
     // dark grime hugging the rails
-    alb *= 1.0 - 0.25 * exp(-pow(max(rl - 0.07, 0.0) / 0.12, 2.0)) * step(0.0, rl);
+    alb *= 1.0 - 0.25 * exp(-rSq(max(rl - 0.07, 0.0) / 0.12)) * step(0.0, rl);
   }
 #endif
 
@@ -576,7 +578,7 @@ void paintSurface() {
   float style = vMark.z;
   float seed = vMark.w;
   float wear = vMark.y;
-  float wheel = abs(vMark.x) < 50.0 ? exp(-pow((abs(vMark.x) - 0.8) / 0.32, 2.0)) : 0.0;
+  float wheel = abs(vMark.x) < 50.0 ? exp(-rSq((abs(vMark.x) - 0.8) / 0.32)) : 0.0;
   float big = rN(wp * 0.13 + seed).b;
   float mid = rN(wp * 0.5 + seed * 0.3).a;
   float fine = rN(wp * 2.1 + 0.3).a;
