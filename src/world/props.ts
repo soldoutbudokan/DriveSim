@@ -11,6 +11,8 @@
  */
 
 import * as THREE from 'three';
+import { setSnowCover } from '../render/snowCover';
+import { setBareTrees } from './veg/foliage';
 import { mulberry32, polylineAt, nearestOnPolyline, type V2 } from '../core/math';
 import type { CollisionWorld, CircleCollider } from '../physics/collision';
 import { buildCar, type BuiltCar } from '../vehicle/carFactory';
@@ -511,6 +513,8 @@ export function buildProps(net: RoadNetwork, collision: CollisionWorld, seed = 2
   const grassSnow = new THREE.Color(0xf4f7fa);
   const setSnow = (f: number): void => {
     groundMat.color.lerpColors(grassDry, grassSnow, f);
+    setSnowCover(f);
+    setBareTrees(f);
     // snow flattens the grass detail: fade the normal map and blur the macro tint
     groundMat.normalScale.setScalar(1 - f * 0.85);
     groundMat.roughness = 1 - f * 0.25;

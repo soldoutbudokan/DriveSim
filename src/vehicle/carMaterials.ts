@@ -17,6 +17,7 @@
  */
 
 import * as THREE from 'three';
+import { noSnow } from '../render/snowCover';
 import { canvas } from '../world/materials';
 
 /* ------------------------------------------------------------------ */
@@ -349,6 +350,7 @@ export function detailMaterial(): THREE.MeshStandardMaterial {
   if (detailMat) return detailMat;
   const { map, orm } = paintAtlas();
   detailMat = new THREE.MeshStandardMaterial({ map, roughnessMap: orm, metalnessMap: orm, roughness: 1, metalness: 1, envMapIntensity: 1 });
+  noSnow(detailMat);
   detailMat.name = 'vehicle-detail';
   return detailMat;
 }
@@ -467,6 +469,7 @@ export function glassMaterial(): THREE.MeshPhysicalMaterial {
   m.customProgramCacheKey = () => 'vehicle-glass';
   m.name = 'vehicle-glass';
   glassMat = m;
+  noSnow(m);
   return m;
 }
 

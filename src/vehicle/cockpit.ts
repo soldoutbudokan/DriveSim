@@ -12,6 +12,7 @@
  */
 
 import * as THREE from 'three';
+import { noSnow } from '../render/snowCover';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { canvas } from '../world/materials';
@@ -312,7 +313,7 @@ export class Cockpit {
     const g = this.group;
     const n = grain();
     const std = (color: number, rough: number, metal = 0, grainAmt = 0): THREE.MeshStandardMaterial => {
-      const m = new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, envMapIntensity: 0.32 });
+      const m = noSnow(new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, envMapIntensity: 0.32 }));
       if (grainAmt) {
         m.normalMap = n;
         m.normalScale.setScalar(grainAmt);

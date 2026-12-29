@@ -200,14 +200,14 @@ export const SPECIES: Record<SpeciesId, SpeciesDef> = {
     shellDepth: 2.6,
     clump: [0.75, 2.2],
     palette: {
-      a: 0x6a8a36,
-      b: 0x86a044,
-      under: 0x9aac66,
+      a: 0x4e6630,
+      b: 0x64793a,
+      under: 0x7a8a58,
       underAmt: 0.35,
       autumnA: 0xd8b02e,
       autumnB: 0xe2c23a,
       twig: 0x4a4038,
-      transmit: 0xd8e070,
+      transmit: 0xb0bc66,
       translucency: 0.75,
       roughness: 0.72,
     },
@@ -302,8 +302,8 @@ export const SPECIES: Record<SpeciesId, SpeciesDef> = {
     shellDepth: 2.3,
     clump: [0.4, 2.6],
     palette: {
-      a: 0x3e1a22,
-      b: 0x52222e,
+      a: 0x35201f,
+      b: 0x452a2b,
       under: 0x4a2a2c,
       underAmt: 0.3,
       autumnA: 0x5e3a2a,
@@ -510,14 +510,14 @@ export const SPECIES: Record<SpeciesId, SpeciesDef> = {
     shellDepth: 1.4,
     clump: [0.85, 1.8],
     palette: {
-      a: 0x5e7e34,
-      b: 0x6e8e3e,
+      a: 0x4c662f,
+      b: 0x5a7236,
       under: 0x7e9a50,
       underAmt: 0.3,
       autumnA: 0xb8b038,
       autumnB: 0xe8c020,
       twig: 0x6a6052,
-      transmit: 0xd8e870,
+      transmit: 0xb4c468,
       translucency: 0.6,
       roughness: 0.75,
     },
@@ -736,7 +736,9 @@ export function sizeClassFor(height: number): number {
 
 /** Early-October turning amount for one tree. */
 export function pickAutumn(def: SpeciesDef, rng: () => number): number {
+  // mid-September: the street is green, a few leaves gone early, and the odd
+  // stressed tree has turned as a whole
   const [p, range] = def.autumnOutlier;
-  if (rng() < p) return range[0] + rng() * (range[1] - range[0]);
-  return def.autumn[0] + rng() * (def.autumn[1] - def.autumn[0]);
+  if (rng() < p * 0.35) return range[0] + rng() * (range[1] - range[0]);
+  return (def.autumn[0] + rng() * (def.autumn[1] - def.autumn[0])) * 0.3;
 }

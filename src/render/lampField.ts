@@ -60,7 +60,7 @@ export function addFieldLamp(l: FieldLamp): void {
       const q = 1 - r2 / (l.reach * l.reach);
       if (q <= 0) continue;
       // intensity toward a point r away and h below, normalised to 1 right under the lamp
-      const e = l.power * (h2 / (h2 + r2)) * q * q;
+      const e = l.power * Math.pow(h2 / (h2 + r2), 1.7) * q;
       const k = (j * W + i) * 4;
       const d = Math.sqrt(r2 + h2);
       acc[k] += (dx / d) * e;
@@ -107,10 +107,10 @@ if ( uLampParams.x > 0.001 ) {
     // near the lamp's own height the light comes in sideways; above it there is almost none
     lampUp *= clamp( 1.0 - lampW.y / 8.5, -0.25, 1.0 );
     vec3 lampDir = normalize( vec3( lampS.x, lampUp, lampS.y ) + vec3( 1e-4 ) );
-    float lampE = lampS.z * uLampParams.x * ( 1.0 - smoothstep( 7.0, 15.0, lampW.y ) );
+    float lampE = lampS.z * uLampParams.x * ( 1.0 - 0.94 * smoothstep( 5.5, 11.0, lampW.y ) );
     IncidentLight lampLight;
     lampLight.direction = normalize( ( viewMatrix * vec4( lampDir, 0.0 ) ).xyz );
-    lampLight.color = mix( vec3( 1.0, 0.8, 0.58 ), vec3( 1.12, 0.62, 0.27 ), lampS.w ) * lampE * 1.25;
+    lampLight.color = mix( vec3( 1.0, 0.86, 0.68 ), vec3( 1.1, 0.67, 0.34 ), lampS.w ) * lampE * 1.55;
     lampLight.visible = true;
     RE_Direct( lampLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
   }

@@ -15,6 +15,7 @@ import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { CloudNoise } from './cloudNoise';
 import { CLOUD_TILE_KM } from './cloudMap';
+import { mulberry32 } from '../core/math';
 
 /** Direction -> panorama uv: rows bunch toward the horizon, where the layer is most compressed. */
 export const CLOUD_PANO_UV_GLSL = /* glsl */ `
@@ -22,6 +23,8 @@ vec2 cloudPanoUv(vec3 d) {
   return vec2(atan(d.z, d.x) / 6.28318530718 + 0.5, sqrt(clamp(d.y, 0.0, 1.0)));
 }
 `;
+
+const HEAP_TILE = 36000;
 
 const VERT = /* glsl */ `
 varying vec2 vUv;
@@ -32,6 +35,7 @@ const FRAG = /* glsl */ `
 varying vec2 vUv;
 uniform sampler2D uSkyLut;
 uniform sampler2D uCloudMap;
+uniform sampler2D uHeap;
 uniform highp sampler3D uCloudNoise;
 uniform vec3 uSunDir;
 uniform vec3 uSunLight;
@@ -43,10 +47,10 @@ uniform float uCloudCover;
 uniform vec2 uCloudOffset;
 uniform vec2 uCamXZ;
 uniform float uTexel;
-const float CLOUD_BASE = 1450.0;
-const float CLOUD_TOP = 2350.0;
+const float CLOUD_BASE = 1300.0;
+const float CLOUD_TOP = 2450.0;
+const float HEAP_TILE = ${HEAP_TILE.toFixed(1)};
 const float SHAPE_TILE = 2400.0;
-const float DETAIL_TILE = 700.0;
 // extinction of dense cumulus, per metre
 const float SIGMA = 0.032;
 const float CLOUD_TILE = ${(CLOUD_TILE_KM * 1000).toFixed(1)};
@@ -56,64 +60,37 @@ float hash12(vec2 p) {
   p3 += dot(p3, p3.yzx + 33.33);
   return fract((p3.x + p3.y) * p3.z);
 }
-float remap(float v, float a, float b, float c, float d) { return c + (v - a) / (b - a) * (d - c); }
 
-// weather coverage 0..1 of the cumulus field at a point (metres, wind-moved);
-// soft-edged, so the 3D noise (not the map) shapes each cloud's outline
-float cloudCover(vec2 xz, float lod) {
-  vec2 uv = xz / (CLOUD_TILE * 1.25);
-  vec4 m = textureLod(uCloudMap, uv, lod);
-  float v = m.r * 0.9 + (m.b - 0.5) * 1.1 + (m.g - 0.5) * 0.16;
-  float th = mix(1.3, 0.25, uCloudCover);
-  return smoothstep(th - 0.3, th + 0.45, v);
+// Signed "how deep inside the cloud" in metres. The heap map gives, per point
+// on the ground, how high the cloud above it stands (negative outside, falling
+// with distance); round bulges from inverted Worley noise at falling scales
+// then swell the surface into cauliflower, strongly on the crowns and hardly
+// at the flat, level base.
+float cloudDepth(vec3 p, float lod, bool detail) {
+  float y = p.y - CLOUD_BASE;
+  float heap = textureLod(uHeap, p.xz / HEAP_TILE, max(lod - 1.0, 0.0)).r + (uCloudCover - 0.35) * 1500.0;
+  if (heap < -260.0 || y > heap + 240.0) return -200.0;
+  float up = clamp(y / 160.0, 0.0, 1.0);
+  float amp = mix(0.3, 1.0, up);
+  float m = min(heap - y, y * 1.2 + 6.0);
+  float w1 = textureLod(uCloudNoise, p / 2300.0, lod * 0.6).g;
+  float bulge = (w1 - 0.55) * 330.0;
+  if (detail) {
+    float w2 = textureLod(uCloudNoise, p / 870.0 + vec3(0.0, 0.31, 0.0), lod * 0.6).g;
+    float w3 = textureLod(uCloudNoise, p / 330.0 + vec3(0.37, 0.0, 0.61), lod * 0.6).g;
+    float w4 = textureLod(uCloudNoise, p / 121.0 + vec3(0.11, 0.7, 0.2), lod * 0.6).g;
+    bulge += (w2 - 0.55) * 210.0 + (w3 - 0.55) * 105.0 + (w4 - 0.55) * 46.0;
+  }
+  // the base stays level: bulges push the crown and flanks, not the underside
+  return min(heap - y + bulge * amp, y * 1.2 + 6.0 + bulge * 0.12) + min(m, 0.0) * 0.0;
 }
-
-// Cumulus density at p (Nubis-style): the weather map says where clouds are
-// and how tall; Perlin-Worley noise gives the lobed shape, narrowing with
-// height into domes over flat bases; Worley fBm erodes it — a little at the
-// base, cauliflower billows on the flanks and top.
 float cloudDensity(vec3 p, float lod, bool detail) {
-  float f = (p.y - CLOUD_BASE) / (CLOUD_TOP - CLOUD_BASE);
-  if (f < 0.0 || f > 1.0) return 0.0;
-  p.xz += vec2(0.75, 0.25) * f * 620.0; // wind shear leans the towers
-  float wc = cloudCover(p.xz, lod);
-  if (wc <= 0.0) return 0.0;
-  float topH = 0.2 + 0.6 * wc * wc;
-  float hf = f / topH;
-  if (hf >= 1.0) return 0.0;
-  float prof = smoothstep(0.0, 0.035 / topH, hf) * (1.0 - smoothstep(0.1, 1.0, hf));
-  vec4 n = textureLod(uCloudNoise, p / vec3(SHAPE_TILE, SHAPE_TILE * 0.85, SHAPE_TILE), lod * 0.6);
-  float lowF = n.g * 0.625 + n.b * 0.25 + n.a * 0.125;
-  float shape = remap(n.r, lowF - 1.0, 1.0, 0.0, 1.0);
-  float base = clamp(remap(shape * prof, 1.0 - wc * 0.95, 1.0, 0.0, 1.0), 0.0, 1.0);
-  if (!detail || base <= 0.0) return base;
-  vec3 dn = textureLod(uCloudNoise, p / DETAIL_TILE + vec3(0.0, 0.31, 0.0), lod * 0.6).gba;
-  vec3 dn2 = textureLod(uCloudNoise, p / 173.0 + vec3(0.37, 0.0, 0.61), lod * 0.6).gba;
-  float hfn = dn.x * 0.5 + dn.y * 0.22 + dn.z * 0.1 + (dn2.x * 0.6 + dn2.y * 0.4) * 0.26;
-  hfn = mix(1.0 - hfn, hfn, clamp(hf * 5.0, 0.0, 1.0));
-  float ero = mix(0.3, 0.62, clamp(hf * 2.5, 0.0, 1.0));
-  float dens = clamp(remap(base, hfn * ero, 1.0, 0.0, 1.0), 0.0, 1.0);
-  // thin, wispy margins around a dense core
-  return dens * smoothstep(0.0, 0.3, dens) * 1.6;
+  float m = cloudDepth(p, lod, detail);
+  // soft over the outer few tens of metres, dense inside
+  float k = smoothstep(0.0, 95.0, m);
+  return k * (0.35 + 0.65 * k);
 }
-
-// conservative "might there be cloud here" test for the coarse steps: the
-// shape before erosion, with a margin so thin edges are not stepped over
-bool cloudNear(vec3 p, float lod) {
-  float f = (p.y - CLOUD_BASE) / (CLOUD_TOP - CLOUD_BASE);
-  if (f < 0.0 || f > 1.0) return false;
-  p.xz += vec2(0.75, 0.25) * f * 620.0; // wind shear leans the towers
-  float wc = cloudCover(p.xz, lod);
-  if (wc <= 0.0) return false;
-  float topH = 0.2 + 0.6 * wc * wc;
-  float hf = f / topH;
-  if (hf >= 1.0) return false;
-  float prof = smoothstep(0.0, 0.035 / topH, hf) * (1.0 - smoothstep(0.1, 1.0, hf));
-  vec4 n = textureLod(uCloudNoise, p / vec3(SHAPE_TILE, SHAPE_TILE * 0.85, SHAPE_TILE), lod * 0.6 + 1.0);
-  float lowF = n.g * 0.625 + n.b * 0.25 + n.a * 0.125;
-  float shape = remap(n.r, lowF - 1.0, 1.0, 0.0, 1.0);
-  return shape * prof > 1.0 - wc * 0.95 - 0.1;
-}
+bool cloudNear(vec3 p, float lod) { return cloudDepth(p, lod, false) > -190.0; }
 
 float hg(float mu, float g) {
   float g2 = g * g;
@@ -200,6 +177,9 @@ void main() {
     acc *= far;
     trans = mix(1.0, trans, far);
   }
+  // by night only the city lights the bases: a faint, low-contrast veil
+  acc = mix(acc, acc * 0.55, uNightSky);
+  trans = mix(trans, 0.45 + 0.55 * trans, uNightSky);
   // cirrus behind the cumulus
   float ci = cirrus(d) * 0.42 * (1.0 - smoothstep(0.6, 0.9, uCloudCover));
   vec3 ciC = uSunLight * (0.16 + 0.1 * hg(mu, 0.6)) + zen * 0.9;
@@ -208,6 +188,67 @@ void main() {
   gl_FragColor = vec4(acc, trans);
 }
 `;
+
+/**
+ * Heap map: how high the fair-weather cumulus stand over each point of a
+ * wrapping 36 km tile (metres; negative = distance to the nearest cloud).
+ * Every cloud is a cluster of 6-20 round turrets on a common base, the way
+ * thermals pile up, so outlines are lobed and crowns are domes.
+ */
+const HEAP_N = 1024;
+function buildHeap(): THREE.DataTexture {
+  const f = new Float32Array(HEAP_N * HEAP_N).fill(-900);
+  const cell = HEAP_TILE / HEAP_N;
+  const rng = mulberry32(4711);
+  const put = (x: number, z: number, r: number, h: number): void => {
+    const reach = r + 900;
+    const n = Math.ceil(reach / cell);
+    const ci = Math.round(x / cell);
+    const cj = Math.round(z / cell);
+    for (let j = -n; j <= n; j++) {
+      for (let i = -n; i <= n; i++) {
+        const d = Math.hypot((ci + i) * cell - x, (cj + j) * cell - z);
+        const v = d < r ? h * Math.sqrt(1 - (d / r) * (d / r)) : -(d - r);
+        if (v <= -900) continue;
+        const k = (((cj + j) % HEAP_N) + HEAP_N) % HEAP_N * HEAP_N + (((ci + i) % HEAP_N) + HEAP_N) % HEAP_N;
+        // smooth maximum: turrets melt into each other near the base
+        const a = f[k];
+        const w = 60;
+        const t = Math.max(0, w - Math.abs(a - v)) / w;
+        f[k] = Math.max(a, v) + t * t * w * 0.25;
+      }
+    }
+  };
+  // clouds gather in loose streets; sizes follow a power law (many small, few large)
+  let placed = 0;
+  for (let tries = 0; tries < 4000 && placed < 150; tries++) {
+    const x = rng() * HEAP_TILE;
+    const z = rng() * HEAP_TILE;
+    const a = (Math.PI * 2) / HEAP_TILE;
+    const street = Math.sin(a * (3 * x + 2 * z)) + Math.sin(a * (x - 3 * z) + 1.3) + 0.6 * Math.sin(a * (5 * x + z) + 4);
+    if (street < 0.35 - rng() * 1.4) continue;
+    placed++;
+    const R = 230 + 1000 * Math.pow(rng(), 2.6);
+    const dir = 0.6 + (rng() - 0.5) * 0.9;
+    const n = 6 + Math.round(R / 70);
+    for (let i = 0; i < n; i++) {
+      const q = Math.sqrt(rng()) * 0.95;
+      const an = rng() * Math.PI * 2;
+      const u = Math.cos(an) * q * R * 1.25;
+      const v = Math.sin(an) * q * R * 0.75;
+      const r = R * (0.24 + 0.26 * rng()) * (1.15 - 0.55 * q);
+      const h = (r * (0.75 + 0.6 * rng()) + R * 0.32) * (1.1 - 0.75 * q * q);
+      put(x + u * Math.cos(dir) - v * Math.sin(dir), z + u * Math.sin(dir) + v * Math.cos(dir), r, h);
+    }
+  }
+  const t = new THREE.DataTexture(Uint16Array.from(f, (v) => THREE.DataUtils.toHalfFloat(v)), HEAP_N, HEAP_N, THREE.RedFormat, THREE.HalfFloatType);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.magFilter = THREE.LinearFilter;
+  t.generateMipmaps = true;
+  t.needsUpdate = true;
+  return t;
+}
 
 export interface CloudState {
   sunDir: THREE.Vector3;
@@ -255,6 +296,7 @@ export class CloudPanorama {
       uniforms: {
         uSkyLut: { value: skyLut },
         uCloudMap: { value: cloudMap },
+        uHeap: { value: buildHeap() },
         uCloudNoise: { value: this.noise.texture },
         uSunDir: { value: new THREE.Vector3(0, 1, 0) },
         uSunLight: { value: new THREE.Color(1, 1, 1) },

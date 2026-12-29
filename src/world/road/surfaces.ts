@@ -8,6 +8,7 @@
  */
 
 import * as THREE from 'three';
+import { noSnow } from '../../render/snowCover';
 import { lawnMaterial } from '../veg/lawn';
 import { grassSet, surfaceMaterial } from '../materials';
 import {
@@ -124,7 +125,7 @@ export function createRoadMaterials(): RoadMaterials {
   });
 
   const roadMat = (key: string, tex: SurfaceTextures, tint: THREE.Vector3, opts: { trackbed?: boolean; offset?: number } = {}): THREE.MeshStandardMaterial => {
-    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 });
+    const mat = noSnow(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 }));
     if (opts.offset) {
       mat.polygonOffset = true;
       mat.polygonOffsetFactor = opts.offset;
@@ -148,7 +149,7 @@ export function createRoadMaterials(): RoadMaterials {
   };
 
   const walkMat = (key: string, tex: SurfaceTextures, mode: 0 | 1 | 3, tint: THREE.Vector3, tint2: THREE.Vector3 = tint): THREE.MeshStandardMaterial => {
-    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 });
+    const mat = noSnow(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 }));
     applyPatch(mat, {
       attributes: { aWalk: 'vec4', aWalk2: 'vec4' },
       varyings: { vWalk: 'aWalk', vWalk2: 'aWalk2' },
@@ -166,7 +167,7 @@ export function createRoadMaterials(): RoadMaterials {
   };
 
   const paintMat = (key: string, colour: THREE.Vector3, rough: number): THREE.MeshStandardMaterial => {
-    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0, transparent: true, depthWrite: false });
+    const mat = noSnow(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0, transparent: true, depthWrite: false }));
     mat.polygonOffset = true;
     mat.polygonOffsetFactor = -4;
     mat.polygonOffsetUnits = -4;

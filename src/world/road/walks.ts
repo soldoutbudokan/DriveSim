@@ -365,7 +365,7 @@ function vaultCovers(ctx: BuildCtx, cols: WalkCol[], st: WalkStyle, key: string)
   if (Math.abs(u1 - u0) < 8) return;
   const sgn = u1 > u0 ? 1 : -1;
   // Bell / Hydro vaults crowd the main streets; residential walks see the odd one
-  const gap = st.zoneA === 'grass' ? 110 : 35;
+  const gap = st.zoneA === 'grass' ? 190 : 85;
   for (let u = u0 + sgn * (6 + r() * 30); sgn * (u1 - u) > 4; u += sgn * (gap + r() * 50)) {
     const c = sampleRun(cols, u);
     if (!c || c.ramp || c.d > 0) continue;
@@ -373,7 +373,7 @@ function vaultCovers(ctx: BuildCtx, cols: WalkCol[], st: WalkStyle, key: string)
     if (v > c.L - 0.6) continue;
     const y = c.y0 + reveal(0, v) + 0.003;
     const dir: V2 = { x: -c.dz, z: c.dx };
-    ironRect(ctx, 'vault', c.x + c.dx * v, y, c.z + c.dz * v, dir, 0.6, 0.45, 1, 1);
+    ironRect(ctx, 'vault', c.x + c.dx * v, y, c.z + c.dz * v, dir, 0.42, 0.3, 1, 1);
   }
 }
 

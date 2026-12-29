@@ -135,6 +135,7 @@ uniform vec3 uAutB;
 uniform vec3 uTwig;
 uniform vec3 uTransmit;
 uniform float uTransAmt;
+uniform float uBare;
 float vegLid = 0.5;
 `;
 
@@ -165,6 +166,8 @@ const LEAF_MAP = /* glsl */ `
   float facing = abs( dot( fn, normalize( vViewPosition ) ) );
   // (eroding scales alpha, so leaf edges thin first and the card vanishes edge-on)
   diffuseColor.a *= la * mix( 0.2, 1.0, smoothstep( 0.1, 0.45, facing ) );
+  // midwinter: only the twigs are left
+  diffuseColor.a *= mix( 1.0, twig, uBare );
   vegTrans = 1.0 - twig;
   // leaves right in front of the lens thin out instead of filling the frame
   diffuseColor.a *= smoothstep( 0.9, 4.2, length( vViewPosition ) );
@@ -259,6 +262,12 @@ export interface SpeciesMaterials {
 
 const matCache = new Map<string, SpeciesMaterials>();
 
+const BARE = { value: 0 };
+/** 0 in leaf .. 1 bare winter branches (deciduous species). */
+export function setBareTrees(f: number): void {
+  BARE.value = f;
+}
+
 /** Leaf / bark / shadow-depth materials for a species, one leaf material per LOD. */
 export function speciesMaterials(id: SpeciesId, keep: readonly number[]): SpeciesMaterials {
   const hit = matCache.get(id);
@@ -288,6 +297,7 @@ export function speciesMaterials(id: SpeciesId, keep: readonly number[]): Specie
       uTwig: { value: col(pal.twig) },
       uTransmit: { value: col(pal.transmit) },
       uTransAmt: { value: pal.translucency },
+      uBare: id === 'blueSpruce' ? { value: 0 } : BARE,
     };
     m.onBeforeCompile = (shader) => {
       patchVertex(shader, def.flutter, lv);

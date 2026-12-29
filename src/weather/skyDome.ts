@@ -111,6 +111,11 @@ void main() {
   // low cloud over a big city glows with its own lamps
   sky += mix(night, vec3(0.075, 0.056, 0.042) * (1.25 - 0.45 * yc), uOvercast * 0.8) * uNightSky;
 
+  if (uEnvPass > 0.5) {
+    // as ambient light a clear sky is less blue than it looks: haze, street
+    // and walls all bounce warm light back that a single dome cannot carry
+    sky = mix(vec3(dot(sky, vec3(0.2126, 0.7152, 0.0722))) * vec3(1.03, 1.0, 0.95), sky, mix(0.5, 1.0, uNightSky));
+  }
   float mu = dot(d, uSunDir);
   // --- sun disc: 0.27° radius, limb darkening ---
   if (uEnvPass < 0.5) {
@@ -164,6 +169,9 @@ void main() {
       float n = texture2D(uCloudMap, sp / CLOUD_TILE + uCloudOffset * 0.05).b;
       vec3 deck = vec3(0.80, 0.83, 0.86) * skyLum * (0.5 + 0.25 * n) + vec3(0.07, 0.052, 0.039) * (0.8 + 0.5 * n - 0.35 * yc) * uNightSky;
       sky = mix(sky, deck, strat * smoothstep(0.0, 0.08, y));
+      // low deck and falling rain or snow dissolve the horizon into the haze that
+      // hides the far towers, so those never stand out lighter than the sky
+      sky = mix(sky, hazeColor(d), strat * (1.0 - smoothstep(0.02, 0.42, y)));
     }
   }
 
@@ -207,8 +215,8 @@ export class SkyDome {
       uMoonDir: { value: new THREE.Vector3(0, 1, 0) },
       uNight: { value: 0 },
       uNightSky: { value: 0 },
-      uNightZenith: { value: new THREE.Color(0x0b0e17) },
-      uNightHorizon: { value: new THREE.Color(0x2a211f) },
+      uNightZenith: { value: new THREE.Color(0x090c15) },
+      uNightHorizon: { value: new THREE.Color(0x1f1c1f) },
       uCloudCover: { value: 0.35 },
       uOvercast: { value: 0 },
       uCloudOffset: { value: this.cloudOffset },

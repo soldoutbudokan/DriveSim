@@ -104,7 +104,12 @@ export function buildVictorian(b: CityBuilder, f: Frame, o: VicOpts): number {
     if (signY1 + 0.14 < o.gfH) W.rect(0, o.w, signY1 + 0.14, o.gfH);
     // soffit over the recessed shopfront
     b.m(Surf.Paint, sh.frame);
-    W.under(pierW, o.w - pierW, shopTop, -0.28, 0);
+    W.under(pierW - 0.01, o.w - pierW + 0.01, shopTop, -1.6, 0.01);
+    // lip between the soffit and the sign band, and a dark box behind the whole
+    // shopfront so no joint between its parts can show daylight
+    W.rect(pierW - 0.01, o.w - pierW + 0.01, shopTop - 0.01, signY0 + 0.01, 0.005);
+    b.m(Surf.Paint, 0x1b1a19);
+    W.rect(0.02, o.w - 0.02, 0, signY0 + 0.05, -1.58);
     shopfront(b, W, o, pierW, o.w - pierW, shopTop);
   } else {
     // residential ground floor (converted): wall with two windows and a door
@@ -232,9 +237,9 @@ function shopfront(b: CityBuilder, W: Wall, o: VicOpts, s0: number, s1: number, 
     b.m(Surf.Paint, sh.bulkhead);
     W.sideR(es, 0, bulkH, T - depthIn, T);
     W.sideL(ee, 0, bulkH, T - depthIn, T);
-    b.surf(Surf.GlassShop, o.seed, depthIn / 0.025, (transom - bulkH) / 0.025);
-    W.sideR(es, bulkH, transom, T - depthIn, T);
-    W.sideL(ee, bulkH, transom, T - depthIn, T);
+    b.surf(Surf.GlassShop, o.seed, depthIn / 0.025, (top - bulkH) / 0.025);
+    W.sideR(es, bulkH, top, T - depthIn, T);
+    W.sideL(ee, bulkH, top, T - depthIn, T);
     // door + sidelights at the back of the recess
     const bt = T - depthIn;
     const dw = Math.min(0.95, ee - es - 0.1);

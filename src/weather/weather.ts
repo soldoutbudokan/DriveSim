@@ -48,7 +48,7 @@ function flakeSprite(): THREE.CanvasTexture {
   flakeTex = new THREE.CanvasTexture(c);
   return flakeTex;
 }
-const SNOW_COUNT = 1100;
+const SNOW_COUNT = 9000;
 const BOX = { w: 60, h: 26, d: 60 };
 
 export class WeatherSystem {
@@ -91,7 +91,7 @@ export class WeatherSystem {
     snowGeo.setAttribute('position', new THREE.BufferAttribute(sp, 3));
     this.snow = new THREE.Points(
       snowGeo,
-      new THREE.PointsMaterial({ color: 0xf4f8fc, size: 0.22, map: flakeSprite(), transparent: true, opacity: 0.0, depthWrite: false, alphaTest: 0.05 }),
+      new THREE.PointsMaterial({ color: 0xf4f8fc, size: 0.085, map: flakeSprite(), transparent: true, opacity: 0.0, depthWrite: false, alphaTest: 0.05 }),
     );
     this.snow.frustumCulled = false;
     scene.add(this.snow);

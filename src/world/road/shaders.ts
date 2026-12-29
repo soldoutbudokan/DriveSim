@@ -241,7 +241,7 @@ void roadSurface() {
     float meander = (rNL(vec2(lat * 0.05 + cell * 0.31, cell * 0.17)).g - 0.5) * 0.9 + (rNL(vec2(lat * 0.21, cell * 0.53)).b - 0.5) * 0.12;
     float dT = s - sc - meander;
     float span = smoothstep(0.32, 0.42, rNL(vec2(lat * 0.035 + cell * 0.21, 0.5 + cell * 0.07)).g);
-    float present = step(0.3, h2) * span * crackAge;
+    float present = step(0.62, h2) * span * crackAge * smoothstep(0.25, 0.5, rNL(vec2(lat * 0.11 + cell * 0.7, cell * 0.37)).b);
     float sealed = step(0.35, rHash12(vec2(cell, 3.3 + seed)));
     float swid = 0.035 + 0.025 * rNL(vec2(lat * 0.6, cell)).b;
     sealant = max(sealant, rBand(dT, swid, ws) * present * sealed);
@@ -320,10 +320,10 @@ void roadSurface() {
     rough += zoneR * groove * 0.05;
   }
 
-  alb = mix(alb, alb * 0.35, crackDark);
+  alb = mix(alb, alb * 0.45, crackDark);
   rough = mix(rough, 0.95, crackDark);
   // sealant: satin black, dulled by road dust (glossy only when wet)
-  alb = mix(alb, vec3(0.011, 0.011, 0.0115), sealant * 0.95);
+  alb = mix(alb, vec3(0.022, 0.022, 0.0225), sealant * 0.72);
   rough = mix(rough, 0.58, sealant);
   tn = normalize(mix(tn, vec3(0.0, 0.0, 1.0), sealant * 0.8));
 
@@ -367,11 +367,17 @@ void roadSurface() {
   }
   // ---- snow: salt crust off the wheel paths, slush at the curb -------------------------
   if (uSnow > 0.001) {
-    float crust = uSnow * (1.0 - wheel * 0.85) * smoothstep(0.3, 0.7, nzC.r * 0.6 + 0.4);
-    alb = mix(alb, vec3(0.55, 0.54, 0.52), crust * 0.55);
-    float slush = uSnow * (1.0 - smoothstep(0.2, 0.9, curbD));
-    alb = mix(alb, vec3(0.42, 0.42, 0.42), slush * 0.7);
-    rough = mix(rough, 0.6, slush);
+    // tyres keep two dark wet tracks open; grey-brown slush lies between them,
+    // whiter where nobody drives, and the plough leaves a ridge along the curb
+    float brk = nzC.r * 0.55 + nzB.g * 0.45;
+    float slush = uSnow * smoothstep(0.32, 0.62, (1.0 - wheel) * 0.62 + (brk - 0.5) * 0.9);
+    vec3 slushC = mix(vec3(0.34, 0.32, 0.30), vec3(0.66, 0.67, 0.68), smoothstep(0.35, 0.75, brk + (isJunction ? -0.15 : 0.0)));
+    alb *= 1.0 - 0.35 * uSnow * wheel;
+    alb = mix(alb, slushC, slush * 0.9);
+    rough = mix(mix(rough, 0.32, uSnow * wheel * 0.7), 0.75, slush);
+    float ridge = uSnow * (1.0 - smoothstep(0.25, 0.95, curbD + (nzC.g - 0.5) * 0.7));
+    alb = mix(alb, vec3(0.74, 0.755, 0.77) * (0.85 + 0.2 * nzC.b), ridge);
+    rough = mix(rough, 0.9, ridge);
   }
 
   rAlb = alb;
@@ -601,7 +607,7 @@ void paintSurface() {
     rough = mix(rough, 0.18, uWet);
     tn = normalize(mix(tn, vec3(0.0, 0.0, 1.0), uWet * 0.6));
   }
-  if (uSnow > 0.001) cov *= 1.0 - uSnow * 0.4;
+  if (uSnow > 0.001) cov *= 1.0 - uSnow * 0.72;
   rAlb = col;
   rRough = clamp(rough, 0.05, 1.0);
   rAlpha = clamp(cov, 0.0, 1.0);

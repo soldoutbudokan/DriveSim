@@ -32,8 +32,8 @@ export const SUN_E = 3.4;
 
 type V3 = [number, number, number];
 
-const NIGHT_ZENITH = new THREE.Color(0x0b0e17);
-const NIGHT_HORIZON = new THREE.Color(0x2a211f); // HPS sky glow
+const NIGHT_ZENITH = new THREE.Color(0x090c15);
+const NIGHT_HORIZON = new THREE.Color(0x1f1c1f); // city sky glow
 const NIGHT_HEMI_SKY = new THREE.Color(0x1c2436);
 const NIGHT_HEMI_GROUND = new THREE.Color(0x1a1612);
 const OVERCAST_TINT = new THREE.Color(0xc4cad0);
@@ -181,8 +181,10 @@ export class SkySystem {
     // the hemisphere light is a small fill (and the main fill at night)
     const day = 1 - this.nightFactor;
     p.hemiSky.copy(p.zenith).lerp(p.horizon, 0.5).lerp(NIGHT_HEMI_SKY, this.nightFactor);
+    // shaded pavement photographs only slightly cool
+    p.hemiSky.lerp(this.tmp.setScalar(0.2126 * p.hemiSky.r + 0.7152 * p.hemiSky.g + 0.0722 * p.hemiSky.b), 0.45 * day);
     p.hemiGround.setRGB(0.36, 0.33, 0.29).multiplyScalar(0.05 + 0.3 * day).lerp(NIGHT_HEMI_GROUND, this.nightFactor);
-    p.hemiIntensity = lerp(0.42, 0.3, day) * (1 - 0.2 * oc);
+    p.hemiIntensity = lerp(0.17, 0.3, day) * (1 - 0.2 * oc);
   }
 
   update(

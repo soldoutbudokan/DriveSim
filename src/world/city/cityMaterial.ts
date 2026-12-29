@@ -147,6 +147,117 @@ vec3 garments(float x, float y, float seed, float fw, out float cover) {
   return pal * fold * (0.9 + 0.2 * ch12(vec2(pid, seed + 1.0)));
 }
 
+float shopTrade(float seed) {
+  float x = ch12(vec2(seed, 12.3));
+  return x < 0.24 ? 0.0 : (x < 0.5 ? 1.0 : (x < 0.77 ? 2.0 : (x < 0.96 ? 3.0 : 4.0)));
+}
+float soft(float d, float w) { return 1.0 - smoothstep(-w, w, d); }
+float seg2(vec2 p, vec2 a, vec2 b) { vec2 pa = p - a, ba = b - a; return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0)); }
+
+// Dressed window: what stands on the display ledge half a metre behind the
+// glass. q is the hit point on that plane (metres, y from the glass's foot).
+// Returns rgb + coverage.
+vec4 shopDisplay(vec2 q, vec2 size, float seed, float trade, float fw) {
+  float w = fw * 0.8 + 0.004;
+  vec3 c = vec3(0.0); float a = 0.0;
+  if (trade == 1.0) {
+    // mannequins in this week's outfits
+    float pitch = 0.85 + 0.4 * ch12(vec2(seed, 41.0));
+    float id = floor(q.x / pitch);
+    float h1 = ch12(vec2(id, seed + 2.0));
+    float h2 = ch12(vec2(id, seed + 3.0));
+    if (h1 > 0.18) {
+      vec2 m = vec2(q.x - (id + 0.5 + (h2 - 0.5) * 0.25) * pitch, q.y - 0.05);
+      m.x *= 0.97 + 0.06 * h1;
+      float coat = step(0.45, h2);
+      float skinD = min(length((m - vec2(0.0, 1.66)) / vec2(0.72, 1.0)) - 0.1, seg2(m, vec2(0.0, 1.45), vec2(0.0, 1.6)) - 0.04);
+      float legs = min(seg2(m, vec2(-0.075, 0.05), vec2(-0.07, 0.85)), seg2(m, vec2(0.1, 0.05), vec2(0.06, 0.85))) - mix(0.05, 0.075, clamp(m.y, 0.0, 1.0));
+      float hemY = mix(0.86, 0.5 + 0.2 * h1, coat);
+      float half_ = mix(0.155 + 0.05 * coat, 0.2, smoothstep(hemY, 1.4, m.y)) - 0.035 * exp(-pow((m.y - 1.08) / 0.12, 2.0));
+      half_ *= 1.0 - smoothstep(1.4, 1.53, m.y) * 0.72;
+      float top = max(abs(m.x) - half_, max(hemY - m.y, m.y - 1.52));
+      top = min(top, min(seg2(m, vec2(-0.2, 1.42), vec2(-0.27, 0.92)), seg2(m, vec2(0.2, 1.42), vec2(0.25 - 0.1 * h1, 0.98))) - 0.05);
+      vec3 cTop = h1 < 0.4 ? vec3(0.05, 0.05, 0.06) : (h1 < 0.6 ? vec3(0.42, 0.3, 0.18) : (h1 < 0.75 ? vec3(0.62, 0.58, 0.5) : (h1 < 0.88 ? vec3(0.35, 0.05, 0.05) : vec3(0.08, 0.14, 0.26))));
+      vec3 cLeg = h2 < 0.5 ? vec3(0.05, 0.07, 0.13) : vec3(0.1, 0.09, 0.08);
+      float round_ = 0.65 + 0.35 * sqrt(max(0.0, 1.0 - pow(clamp(m.x / 0.25, -1.0, 1.0), 2.0)));
+      float al = soft(legs, w); c = cLeg; a = al;
+      float at = soft(top, w); c = mix(c, cTop, at); a = max(a, at);
+      float as = soft(skinD, w); c = mix(c, vec3(0.4, 0.37, 0.33), as * (1.0 - at)); a = max(a, as);
+      c *= round_ * (0.85 + 0.3 * cnoise(m * vec2(22.0, 7.0) + seed));
+    }
+  } else if (trade == 0.0) {
+    // stepped produce crates and stacked goods under the glass line
+    float step_ = q.y < 0.32 ? 0.0 : 1.0;
+    float cx = floor(q.x / 0.52 + step_ * 0.5);
+    float h1 = ch12(vec2(cx, seed + step_ * 7.0));
+    float topY = 0.32 + step_ * (0.18 + 0.16 * h1);
+    float inC = cbox(fract(q.x / 0.52 + step_ * 0.5), 0.03, 0.97, w / 0.52);
+    if (q.y < topY + 0.06 && h1 > 0.12) {
+      vec2 f = q / 0.075; vec2 fi = floor(f + vec2(0.5 * mod(floor(f.y), 2.0), 0.0));
+      vec2 fr = fract(f + vec2(0.5 * mod(floor(f.y), 2.0), 0.0)) - 0.5;
+      float ball = clamp(1.15 - dot(fr, fr) * 2.6, 0.25, 1.15);
+      vec3 fruit = h1 < 0.3 ? vec3(0.55, 0.06, 0.03) : (h1 < 0.5 ? vec3(0.7, 0.28, 0.02) : (h1 < 0.7 ? vec3(0.16, 0.32, 0.04) : (h1 < 0.85 ? vec3(0.72, 0.52, 0.04) : vec3(0.3, 0.16, 0.08))));
+      fruit *= ball * (0.8 + 0.4 * ch12(fi + seed));
+      float slat = step(fract((q.y - step_ * 0.32) / 0.32), 0.42);
+      vec3 wood = vec3(0.34, 0.22, 0.11) * (0.8 + 0.3 * cnoise(q * vec2(4.0, 40.0)));
+      c = mix(fruit, wood, slat); a = inC * soft(q.y - topY - 0.03 * ball, w);
+    }
+  } else if (trade == 2.0) {
+    // tables for two along the window, a few taken
+    float pitch = 1.55;
+    float id = floor(q.x / pitch);
+    float h1 = ch12(vec2(id, seed + 2.0));
+    vec2 m = vec2(q.x - (id + 0.5) * pitch, q.y + 0.15);
+    float table = min(max(abs(m.x) - 0.32, abs(m.y - 0.74) - 0.018), max(abs(m.x) - 0.025, abs(m.y - 0.37) - 0.36));
+    float ch = 1e3;
+    for (int k = 0; k < 2; k++) {
+      float sx = k == 0 ? -1.0 : 1.0;
+      vec2 n = vec2((m.x) * sx, m.y);
+      ch = min(ch, min(seg2(n, vec2(0.68, 0.45), vec2(0.72, 0.9)), min(seg2(n, vec2(0.45, 0.45), vec2(0.68, 0.45)), seg2(n, vec2(0.48, 0.45), vec2(0.45, 0.0)))) - 0.018);
+      float taken = step(0.45, ch12(vec2(id * 2.0 + float(k), seed + 6.0)));
+      if (taken > 0.5) {
+        vec3 shirt = 0.06 + 0.35 * ch12(vec2(id, seed + float(k))) * vec3(0.9, 1.0, 1.1);
+        float body = min(seg2(n, vec2(0.6, 0.62), vec2(0.58, 0.98)) - 0.13, seg2(n, vec2(0.52, 0.95), vec2(0.36, 0.8)) - 0.045);
+        float head_ = length((n - vec2(0.56, 1.25)) / vec2(0.85, 1.0)) - 0.105;
+        float hb = soft(body, w), hh = soft(head_, w);
+        c = mix(c, shirt, hb); a = max(a, hb);
+        float hairM = step(1.27, n.y + (n.x - 0.56) * 0.5);
+        c = mix(c, mix(vec3(0.42, 0.25, 0.17), vec3(0.03, 0.02, 0.015), hairM), hh); a = max(a, hh);
+      }
+    }
+    float tb = soft(min(table, ch), w);
+    c = mix(c, vec3(0.13, 0.075, 0.04), tb); a = max(a, tb);
+    float cup = soft(max(abs(m.x - 0.12) - 0.035, abs(m.y - 0.81) - 0.05), w);
+    c = mix(c, vec3(0.75), cup); a = max(a, cup);
+  } else if (trade == 3.0) {
+    // a potted plant at one end and a framed print on an easel
+    float px = ch12(vec2(seed, 44.0)) < 0.5 ? 0.42 : size.x - 0.42;
+    vec2 m = vec2(q.x - px, q.y);
+    float pot = max(abs(m.x) - 0.13 - m.y * 0.12, abs(m.y - 0.16) - 0.17);
+    float leaf = 1e3;
+    for (int k = 0; k < 7; k++) {
+      float an = (float(k) - 3.0) * 0.36 + 0.15 * ch12(vec2(float(k), seed));
+      float len = 0.65 + 0.4 * ch12(vec2(float(k) + 9.0, seed));
+      vec2 tip = vec2(sin(an), cos(an)) * len;
+      vec2 pa = m - vec2(0.0, 0.3);
+      float h = clamp(dot(pa, tip) / dot(tip, tip), 0.0, 1.0);
+      leaf = min(leaf, length(pa - tip * h) - 0.075 * sin(3.1416 * clamp(h * 0.95 + 0.04, 0.0, 1.0)));
+    }
+    float lf = soft(leaf, w), pt = soft(pot, w);
+    c = vec3(0.05, 0.14, 0.035) * (0.6 + 0.9 * cnoise(m * 9.0 + seed)); a = lf;
+    c = mix(c, vec3(0.55, 0.52, 0.48), pt); a = max(a, pt);
+    vec2 e = vec2(q.x - size.x * 0.5, q.y - 0.95);
+    if (size.x > 1.5) {
+      float fr = soft(max(abs(e.x) - 0.34, abs(e.y) - 0.46), w);
+      float art = soft(max(abs(e.x) - 0.29, abs(e.y) - 0.41), w);
+      float g = ch12(vec2(seed, 45.0));
+      vec3 pic = mix(0.3 + 0.35 * cos(6.2831 * (g + vec3(0.0, 0.33, 0.67))), vec3(0.75, 0.72, 0.66), smoothstep(-0.1, 0.12, e.y + 0.22 * cnoise(e * 4.0 + seed)));
+      c = mix(c, vec3(0.04), fr); c = mix(c, pic, art); a = max(a, fr);
+    }
+  }
+  return vec4(c, a);
+}
+
 // p: point on the glass in window space (metres from the glass's bottom-left)
 // rd: ray in window space (x along, y up, z into the room)
 // room: x0, x1, y0 (floor), y1 (ceiling); depth d
@@ -167,7 +278,7 @@ vec3 roomColor(vec2 p, vec3 rd, vec4 room, float depth, float seed, float kind, 
   float r1 = ch12(vec2(seed, 1.7));
   float r2 = ch12(vec2(seed, 5.3));
   float r3 = ch12(vec2(seed, 9.1));
-  float style = kind > 0.5 && kind < 1.5 ? floor(ch12(vec2(seed, 12.3)) * 4.999) : (kind > 1.5 ? 5.0 : 6.0);
+  float style = kind > 0.5 && kind < 1.5 ? shopTrade(seed) : (kind > 1.5 ? 5.0 : 6.0);
   // footprint of a pixel grows with the parallax depth
   float fz = fw * (1.0 + t * 0.6) + 0.004;
   float y = h.y - room.z;
@@ -492,9 +603,12 @@ CitySurf evalCity(vec2 uv, vec2 duvx, vec2 duvy, float fw, out vec2 dh) {
     float depth = shop ? 7.0 + ws * 6.0 : 3.2 + ws2 * 2.2;
     // a shop's trade comes from the building seed so every pane of one
     // shopfront shows the same interior; a few close up for the night
-    float trade = floor(ch12(vec2(seed, 12.3)) * 4.999);
-    float litP = shop ? (trade == 4.0 ? 0.0 : mix(1.0, 0.7, uCityNight)) : mix(0.05, 0.42, uCityNight);
+    float trade = shopTrade(seed);
+    float litP = shop ? (trade == 4.0 ? 0.0 : mix(1.0, 0.7, uCityNight)) : mix(0.05, 0.36, uCityNight);
     float lit = step(shop ? ch12(vec2(seed, 2.9)) : ws2, litP) * (shop ? (0.8 + 0.2 * uCityNight) : 1.0);
+    // homes are lit by everything from old bulbs to cool LEDs, bright or barely
+    float lh = ch12(vec2(ws * 57.0, seed + 3.0));
+    if (!shop) lit *= step(ch12(vec2(ws2 * 77.0, seed + 1.0)), 0.62) * mix(0.22, 1.25, ch12(vec2(seed + 9.0, ws * 23.0)));
     float hz;
     vec3 inside = roomColor(uv, rd, room, depth, shop ? seed : ws * 255.0, kind, lit, fw, hz);
     vec3 neon = vec3(0.0);
@@ -508,7 +622,7 @@ CitySurf evalCity(vec2 uv, vec2 duvx, vec2 duvy, float fw, out vec2 dh) {
         float slat = 0.75 + 0.25 * smoothstep(0.3, 0.5, abs(fract(uv.y / 0.03) - 0.5)) * (1.0 - smoothstep(0.004, 0.012, fw));
         vec3 bc = mix(vec3(0.62, 0.6, 0.55), vec3(0.45, 0.42, 0.38), ws2);
         float sunOn = max(dot(N, uCitySun), 0.0) * uCitySunI;
-        inside = bc * slat * (uInteriorDay * 1.6 + sunOn * 0.22 + lit * 0.5 * vec3(1.0, 0.78, 0.5));
+        inside = bc * slat * (uInteriorDay * 1.6 + sunOn * 0.22 + lit * 0.34 * mix(vec3(1.0, 0.6, 0.3), vec3(1.0, 0.86, 0.7), lh) * (0.55 + 0.6 * uv.y / size.y));
       }
       float cw = ws2 > 0.6 ? 0.22 : 0.0;
       float cx = abs(uv.x / size.x - 0.5) * 2.0;
@@ -520,6 +634,16 @@ CitySurf evalCity(vec2 uv, vec2 duvx, vec2 duvy, float fw, out vec2 dh) {
     } else {
       // window display shadowed by the bulkhead
       if (uv.y < 0.25) inside *= 0.6;
+      if (trade < 4.0) {
+        float dz = trade == 2.0 ? 0.75 : 0.45;
+        vec2 dq = uv + rd.xy / max(rd.z, 0.05) * dz;
+        float inR = step(0.0, dq.x) * step(dq.x, size.x);
+        vec4 dsp = shopDisplay(dq, size, seed, trade, fw * 1.3);
+        // display lit by its own spots plus the daylight falling through the glass
+        float sunD = max(dot(N, uCitySun), 0.0) * uCitySunI;
+        vec3 dl = vec3(uInteriorDay * 2.6 + sunD * 0.16) + lit * 0.42 * vec3(1.0, 0.86, 0.68);
+        inside = mix(inside, dsp.rgb * dl, dsp.a * inR);
+      }
       float r = ch12(vec2(seed, 31.0));
       if (trade == 4.0) {
         // vacant: papered over (kraft or newsprint), a lease sign
@@ -548,14 +672,33 @@ CitySurf evalCity(vec2 uv, vec2 duvx, vec2 duvy, float fw, out vec2 dh) {
           vec3 cIn = ch12(vec2(seed, 34.0)) < 0.6 ? vec3(1.0, 0.06, 0.04) : vec3(1.0, 0.85, 0.2);
           neon = (cOut * ring + cIn * lstroke * 0.8) * 9.0 * mix(0.6, 1.0, uCityNight);
         }
+        // vinyl on the glass: opening hours, a round logo, or a frosted band
+        {
+          float vr = ch12(vec2(seed, 51.0));
+          float vis = 1.0 - smoothstep(0.012, 0.035, fw);
+          vec2 hq = uv - vec2(size.x - 0.42, 1.25);
+          float hb = step(0.0, hq.x) * step(hq.x, 0.3) * step(-0.24, hq.y) * step(hq.y, 0.0);
+          float ln = step(0.45, fract(hq.y / 0.034)) * step(0.35, ch12(vec2(floor(hq.x / 0.014), floor(hq.y / 0.034) + seed)));
+          if (vr < 0.55) { float m = hb * ln * vis * 0.85; paper = max(paper, m); paperC = mix(paperC, vec3(0.8), m); }
+          vec2 lc = uv - vec2(size.x * 0.5, 1.75);
+          float rad = length(lc);
+          if (vr > 0.35 && size.x > 1.2) {
+            float ring2 = cbox(rad, 0.2, 0.225, fw) + cbox(rad, 0.0, 0.17, fw) * step(0.5, cnoise(lc * 16.0 + seed)) * 0.9;
+            paper = max(paper, ring2 * 0.85); paperC = mix(paperC, vec3(0.82, 0.8, 0.74), min(ring2, 1.0));
+          }
+          if (trade == 3.0 && vr > 0.5) {
+            float fb = cbox(uv.y, 0.55, 1.15, fw) * 0.7;
+            paper = max(paper, fb); paperC = mix(paperC, vec3(0.6, 0.63, 0.64), fb);
+          }
+        }
         // taped-up notices and posters
-        if (ws > 0.4) {
+        if (ws > 0.82) {
           for (int k = 0; k < 2; k++) {
             float rk = ch12(vec2(seed + float(k) * 7.0, ws * 13.0));
             vec2 pc = vec2(0.3 + rk * max(size.x - 0.6, 0.0), 0.65 + 0.5 * fract(rk * 7.3));
             vec2 ps = k == 0 ? vec2(0.22, 0.28) : vec2(0.43, 0.56);
             float m = cbox(uv.x, pc.x, pc.x + ps.x, fw) * cbox(uv.y, pc.y, pc.y + ps.y, fw);
-            if (m > 0.0 && float(k) < ws * 3.0 - 1.0) {
+            if (m > 0.0 && float(k) < ws * 6.0 - 4.4) {
               vec2 lq = (uv - pc) / ps;
               vec3 pcol = k == 0 ? vec3(0.78, 0.77, 0.74) : 0.25 + 0.5 * (0.5 + 0.5 * cos(6.2831 * (rk + vec3(0.0, 0.33, 0.67))));
               float lines = step(0.5, fract(lq.y * 9.0)) * step(0.12, lq.x) * step(lq.x, 0.88) * step(lq.y, 0.7) * (1.0 - smoothstep(0.004, 0.012, fw));
@@ -778,7 +921,7 @@ diffuseColor.rgb = cs.albedo;`,
 if (cs.glass > 0.5) { material.specularColor = cs.f0; material.specularF90 = 1.0; }`,
       );
   };
-  m.customProgramCacheKey = () => 'city-v2';
+  m.customProgramCacheKey = () => 'city-v3';
   shared = m;
   return m;
 }
