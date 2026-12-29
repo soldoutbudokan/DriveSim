@@ -803,8 +803,8 @@ export class Engine {
     if (this.post) {
       this.post.exposure = this.exposure;
       this.post.toneMap = this.toneMap;
-      this.post.meter.key = 0.2 - 0.12 * this.sky.nightFactor;
-      this.post.meter.maxGain = 7 - 5.3 * this.sky.nightFactor;
+      this.post.meter.key = 0.2 - 0.09 * this.sky.nightFactor;
+      this.post.meter.maxGain = 7 - 4.2 * this.sky.nightFactor;
       this.post.setLocal(0.26 - 0.12 * this.sky.nightFactor, 0.24);
       this.post.render(this.renderer, this.camera.camera, dt);
     } else {

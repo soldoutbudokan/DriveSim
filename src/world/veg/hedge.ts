@@ -33,6 +33,8 @@ export interface BushSpot {
   z: number;
   /** Radius (m). */
   s: number;
+  /** Ground height (m), default 0. */
+  y?: number;
 }
 
 /* ------------------------------------------------------------------ */
@@ -456,6 +458,10 @@ export function buildHedgeMeshes(hedges: readonly HedgeSpot[], bushes: readonly 
     const rng = mulberry32(Math.floor(b.x * 51.3 + b.z * 37.9) ^ 0x2c1b);
     const { core, fringe } = bushGeometry(b, rng, bushKind(rng()));
     const ry = rng() * Math.PI * 2;
+    if (b.y) {
+      core.translate(0, b.y, 0);
+      fringe?.translate(0, b.y, 0);
+    }
     coreB.add(core, b.x, b.z, ry);
     if (fringe) fringeB.add(fringe, b.x, b.z, ry);
   }

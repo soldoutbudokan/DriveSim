@@ -24,6 +24,7 @@ import { streetBladeTexture, type SignKind } from './textures';
 import { addDriveTest, addIndustrial, addMidrise, addSchool, addTower, buildHouses, buildingNight, finishBuildings, houseVariant, newBuildingContext, type HousePlacement } from './buildings';
 import { buildCity, outskirtHouses, PLAN } from './city/layout';
 import { cityNight } from './city/cityMaterial';
+import { buildMedians } from './median';
 import { buildGround, buildHedges, buildTrees, streetTreeSpots, type HedgeSpot, type TreeSpot } from './vegetation';
 import { type FieldLamp, addFieldLamp, clearLampField, finishLampField, lampFieldNight } from '../render/lampField';
 import { ParkedCars, curbSpots, type ParkedSpot } from './parkedCars';
@@ -284,7 +285,9 @@ export function buildProps(net: RoadNetwork, collision: CollisionWorld, seed = 2
   });
   // pit trees sit in the furnishing zone, so they bypass the sidewalk filter
   const pitTrees = streetTreeSpots(net, dressed.treePits.filter((t) => !inFootprint(t.x, t.z)));
-  buildTrees([...clear, ...pitTrees], group, collision, rng);
+  const medianTrees: TreeSpot[] = [];
+  buildMedians(net, group, collision, medianTrees, bushes, mulberry32(515));
+  buildTrees([...clear, ...pitTrees, ...medianTrees], group, collision, rng);
   buildHedges(hedges, bushes, group);
   mark('vegetation');
 
@@ -308,8 +311,20 @@ export function buildProps(net: RoadNetwork, collision: CollisionWorld, seed = 2
       // dressNetwork, the 401 mainline by the Tall Wall davits in highway.ts)
       const step = k === 'highway' ? 60 : k === 'ramp' ? 45 : 36;
       for (let s = step / 2; s < edge.len - 8; s += step) {
-        const side: 1 | -1 = Math.floor(s / step) % 2 === 0 ? 1 : -1;
-        const p = sidePoint(edge, s, side, k === 'highway' ? 0.8 : SIDEWALK_W - 0.5);
+        const extra = k === 'highway' ? 0.8 : SIDEWALK_W - 0.5;
+        // where a ramp still runs beside the mainline, never stand a pole in its lanes
+        const clearOf = (sd: 1 | -1): boolean => {
+          const c = sidePoint(edge, s, sd, extra);
+          return !net.edgesNear(c.x, c.z).some((o) => {
+            if (o === edge) return false;
+            const n = nearestOnPolyline(o.center, { x: c.x, z: c.z });
+            return n.dist < Math.max(o.halfL, o.halfR) + 1.2;
+          });
+        };
+        const pref: 1 | -1 = Math.floor(s / step) % 2 === 0 ? 1 : -1;
+        const side: 1 | -1 | 0 = clearOf(pref) ? pref : clearOf(-pref as 1 | -1) ? (-pref as 1 | -1) : 0;
+        if (!side) continue;
+        const p = sidePoint(edge, s, side, extra);
         furn.streetlight(p.x, p.z, p.heading + (side > 0 ? -1 : 1) * Math.PI * 0.5, p.y, k === 'highway');
       }
     }

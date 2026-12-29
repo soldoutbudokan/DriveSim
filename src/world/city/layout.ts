@@ -203,7 +203,7 @@ export function buildCity(collision: CollisionWorld, deps: CityDeps, seed = 77):
         if (run.len < 6 || run.kind === 'none') continue;
         if (run.kind === 'queen' || run.kind === 'china' || run.kind === 'bathurst' || run.kind === 'suburban') {
           const out = run.kind === 'suburban' ? -22.6 : 1.2;
-          for (let s = 3; s < run.len - 2; s += 6) shopGlow.push({ x: run.frame.x(s, out), z: run.frame.z(s, out), power: 0.18 + 0.4 * (((s * 7919 + Math.floor(run.frame.ox) * 31 + Math.floor(run.frame.oz) * 17) % 97) / 97) });
+          for (let s = 3; s < run.len - 2; s += 6) shopGlow.push({ x: run.frame.x(s, out), z: run.frame.z(s, out), power: 0.4 + 0.75 * (((s * 7919 + Math.floor(run.frame.ox) * 31 + Math.floor(run.frame.oz) * 17) % 97) / 97) });
         }
         buildRun(b, run, rng, houses, addFoot, lotCars);
       }

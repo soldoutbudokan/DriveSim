@@ -193,7 +193,7 @@ void main() {
  * Cube face size of every environment map (sky and street reflections). three
  * bakes it into each lit program, so two sizes would compile everything twice.
  */
-export const ENV_SIZE = 128;
+export const ENV_SIZE = 256;
 
 export class SkyDome {
   readonly mesh: THREE.Mesh;

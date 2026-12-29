@@ -18,33 +18,33 @@ import { SHADOW_LAYER } from '../render/sunShadows';
 import { bakedCar, bakedCarMaterial } from '../vehicle/bakedCar';
 import { passengerGeos } from '../vehicle/passenger';
 import { wheelGeometry } from '../vehicle/wheels';
-import { cellUV, detailMaterial, glassMaterial, lampMaterial, carPaint, ontarioPlate, ontarioSerial } from '../vehicle/carMaterials';
+import { cellUV, detailMaterial, glassMaterial, lampMaterial, carPaint, roadFilm, ontarioPlate, ontarioSerial } from '../vehicle/carMaterials';
 import { gapTexture } from '../vehicle/panelGaps';
 import { lampAtlas } from '../vehicle/lampArt';
 import { silhouette, silhouetteMaterial } from '../vehicle/silhouette';
 import { CROSSOVER, HATCH, MINIVAN, PICKUP, SEDAN, SUV, type Design } from '../vehicle/designs';
 
 const KINDS: Array<[Design, number]> = [
-  [CROSSOVER, 26],
-  [SUV, 22],
-  [SEDAN, 24],
-  [HATCH, 14],
-  [MINIVAN, 7],
-  [PICKUP, 7],
+  [CROSSOVER, 21],
+  [SUV, 16],
+  [SEDAN, 26],
+  [HATCH, 18],
+  [MINIVAN, 9],
+  [PICKUP, 10],
 ];
 
 /** [colour, metallic flake 0..1, weight] — the GTA fleet is ~80 % achromatic. */
 const PAINTS: Array<[number, number, number]> = [
-  [0xeceeef, 0, 20],
+  [0xdfe1e2, 0, 14],
   [0xe6e4dc, 0.2, 5],
   [0x141518, 0, 14],
   [0x1b1d21, 0.5, 8],
   [0x4a4d52, 0.5, 13],
   [0x858a8c, 0, 6],
   [0xb6b9bd, 0.5, 12],
-  [0x1e3354, 0.5, 5],
+  [0x1e3354, 0.5, 8],
   [0x2f5d8c, 0.5, 4],
-  [0x8e1420, 0.4, 5],
+  [0x7c1822, 0.4, 7],
   [0x2f3e35, 0.5, 2],
   [0x6b5a48, 0.5, 2],
 ];
@@ -88,6 +88,7 @@ function parkedPaint(d: Design): THREE.MeshPhysicalMaterial {
   const m = carPaint(0xffffff, 'metallic', gapTexture(d)).clone();
   m.metalness = 1;
   m.onBeforeCompile = (sh) => {
+    roadFilm(sh, true);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec2 aVar;\nvarying float vFlake;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFlake = aVar.x;');

@@ -320,8 +320,8 @@ void roadSurface() {
   if (isShoulder) {
     float into = abs(loc) - laneHalf; // metres past the edge line
     float zoneR = step(0.3, into) * step(into, 0.7);
-    float groove = rBand((fract(s / 0.3) - 0.5) * 0.3, 0.09, ws);
-    alb *= 1.0 - zoneR * groove * 0.35;
+    float groove = rBand((fract(s / 0.3) - 0.5) * 0.3, 0.075, ws);
+    alb *= 1.0 - zoneR * groove * 0.18;
     rough += zoneR * groove * 0.05;
   }
 

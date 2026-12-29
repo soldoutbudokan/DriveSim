@@ -265,13 +265,16 @@ export function crossSection(edge: EdgeRT): Strip[] {
   }
   const side = (sign: 1 | -1, count: number, bike: boolean, parking: boolean, half: number): Strip[] => {
     const strips: Strip[] = [];
+    // the median's own strip is plain margin under the kerbed planter
+    const M = (d.median ?? 0) / 2;
+    if (M > 0) strips.push({ lo: sign > 0 ? 0 : -M, hi: sign > 0 ? M : 0, kind: 'margin', centre: sign * (M + W / 2), half: W / 2 });
     for (let i = 0; i < count; i++) {
-      const a = i * W;
-      const b = (i + 1) * W;
-      strips.push({ lo: sign > 0 ? a : -b, hi: sign > 0 ? b : -a, kind: 'lane', centre: sign * (i + 0.5) * W, half: W / 2 });
+      const a = M + i * W;
+      const b = M + (i + 1) * W;
+      strips.push({ lo: sign > 0 ? a : -b, hi: sign > 0 ? b : -a, kind: 'lane', centre: sign * (M + (i + 0.5) * W), half: W / 2 });
     }
-    let cur = count * W;
-    const outerCentre = sign * (count - 0.5) * W;
+    let cur = M + count * W;
+    const outerCentre = sign * (M + (count - 0.5) * W);
     if (bike) {
       strips.push({ lo: sign > 0 ? cur : -(cur + BIKE_W), hi: sign > 0 ? cur + BIKE_W : -cur, kind: 'bike', centre: sign * (cur + BIKE_W / 2), half: BIKE_W / 2 });
       cur += BIKE_W;

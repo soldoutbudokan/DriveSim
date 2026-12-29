@@ -317,8 +317,10 @@ function edgeLines(ctx: BuildCtx, edge: EdgeRT): void {
   // ---- centre line -------------------------------------------------------------------
   const twoWay = d.lanesB > 0;
   if (twoWay && d.kind === 'city' && !d.streetcar) {
-    p.band('paintYellow', sStart, sEnd, 0.05, 0.15, yellow);
-    p.band('paintYellow', sStart, sEnd, -0.15, -0.05, { ...yellow, seed: yellow.seed + 3 });
+    // one double line, or a single yellow edge line along each side of a median
+    const M = d.median ? d.median / 2 + 0.1 : 0;
+    p.band('paintYellow', sStart, sEnd, M + 0.05, M + 0.15, yellow);
+    p.band('paintYellow', sStart, sEnd, -M - 0.15, -M - 0.05, { ...yellow, seed: yellow.seed + 3 });
   }
   if (d.streetcar) {
     // sealed joint between the asphalt and the track slab (intermittent)
@@ -345,7 +347,7 @@ function edgeLines(ctx: BuildCtx, edge: EdgeRT): void {
     const c = control(ctx, g.toEnd);
     const solidAt = c === 'signal' || c === 'stop';
     for (let i = 1; i < g.count; i++) {
-      const lat = twoWay ? g.sign * i * W : (g.count / 2 - i) * W;
+      const lat = twoWay ? g.sign * ((d.median ?? 0) / 2 + i * W) : (g.count / 2 - i) * W;
       // approach end in edge s
       const tStop = stopT(g.toEnd);
       const sSolid0 = g.toEnd === ends.to ? edge.len - tStop - solidLen : tStop;
@@ -360,7 +362,7 @@ function edgeLines(ctx: BuildCtx, edge: EdgeRT): void {
     }
     // ---- bike lane: line, conflict zone, symbols ---------------------------------------
     if (d.bike && g.count > 0) {
-      const latLine = twoWay ? g.sign * g.count * W : g.sign * (g.count / 2) * W;
+      const latLine = twoWay ? g.sign * ((d.median ?? 0) / 2 + g.count * W) : g.sign * (g.count / 2) * W;
       const latMid = latLine + g.sign * (1.7 / 2);
       const conflict = 25;
       const approachIsTo = g.toEnd === ends.to;
@@ -398,7 +400,7 @@ function edgeLines(ctx: BuildCtx, edge: EdgeRT): void {
     [d.parkingB, 1, d.lanesB],
   ] as Array<[boolean | undefined, number, number]>) {
     if (!has) continue;
-    const latIn = sign * (count * W + (d.bike ? 1.7 : 0));
+    const latIn = sign * ((d.median ?? 0) / 2 + count * W + (d.bike ? 1.7 : 0));
     const m = markFor(ctx, edge, 0.15, 0, 'park');
     for (let s = sStart + 8; s < sEnd - 8; s += 6.5) {
       p.band('paintWhite', s - 0.05, s + 0.05, Math.min(latIn, latIn + sign * 0.6), Math.max(latIn, latIn + sign * 0.6), m);
@@ -467,13 +469,13 @@ function endMarkings(ctx: BuildCtx, end: EdgeEnd): void {
   const j = ctx.junctionAt(end.node.def.id);
   if (!j) return;
   const p = new Painter(ctx, edge);
-  const thermo = markFor(ctx, edge, 0.08, 1, `end:${end.node.def.id}`);
+  const thermo = markFor(ctx, edge, -0.16, 1, `end:${end.node.def.id}`);
   const ctl = control(ctx, end);
   const twoWay = d.lanesB > 0;
   const oneWayIn = !twoWay && !end.atStart;
   const hasApproach = twoWay || oneWayIn;
   // approaching lanes occupy the end's outgoing-left side (two-way) or the full width (one-way in)
-  const appLo = twoWay ? 0.15 : -end.right + 0.3;
+  const appLo = twoWay ? 0.15 + (d.median ?? 0) / 2 : -end.right + 0.3;
   const appHi = end.left - 0.3;
 
   // ---- crosswalk ------------------------------------------------------------------------
@@ -535,7 +537,7 @@ function endMarkings(ctx: BuildCtx, end: EdgeEnd): void {
         if (tA > edge.len * 0.5) continue;
         const sTail = sAt(edge, end, tA);
         for (let i = 0; i < count; i++) {
-          const latLocal = (i + 0.5) * W; // leftmost lane next to the centre line
+          const latLocal = (d.median ?? 0) / 2 + (i + 0.5) * W; // leftmost lane next to the centre line
           arrow(p, 'paintWhite', laneMap(sTail, latAt(end, latLocal), dirSign), i === 0 ? 'thruLeft' : 'thruRight', thermo);
         }
       }

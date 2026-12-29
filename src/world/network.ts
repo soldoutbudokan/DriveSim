@@ -56,6 +56,8 @@ export interface EdgeDef {
   name: string;
   area: string;
   streetcar?: boolean;
+  /** Raised planted median between the two directions: width in metres. */
+  median?: number;
   /** Bike lanes on the curb side of each direction. */
   bike?: boolean;
   /** Curbside parking lane on the right of this direction of travel. */
@@ -218,8 +220,8 @@ export class RoadNetwork {
         halfR = (ed.lanesF * laneW) / 2 + extraF + 0.3;
         halfL = (ed.lanesF * laneW) / 2 + 0.3;
       } else {
-        halfR = ed.lanesF * laneW + extraF + 0.25;
-        halfL = ed.lanesB * laneW + extraB + 0.25;
+        halfR = (ed.median ?? 0) / 2 + ed.lanesF * laneW + extraF + 0.25;
+        halfL = (ed.median ?? 0) / 2 + ed.lanesB * laneW + extraB + 0.25;
       }
       // paved shoulders on the highway / ramps
       if (ed.kind === 'highway') {
@@ -254,7 +256,7 @@ export class RoadNetwork {
           if (ed.lanesB === 0) {
             off = ((count - 1) / 2 - i) * laneW;
           } else {
-            off = -(i + 0.5) * laneW;
+            off = -((ed.median ?? 0) / 2 + (i + 0.5) * laneW);
           }
           const poly = offsetPolyline(base, off);
           const lane: Lane = {
@@ -278,7 +280,7 @@ export class RoadNetwork {
           this.lanes.push(lane);
         }
         if (ed.bike) {
-          const off = -(count * laneW + BIKE_W / 2);
+          const off = -((ed.median ?? 0) / 2 + count * laneW + BIKE_W / 2);
           const poly = offsetPolyline(base, off);
           this.lanes.push({
             id: `${ed.id}:${dir === 1 ? 'F' : 'B'}bike`,

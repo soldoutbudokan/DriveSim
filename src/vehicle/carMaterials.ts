@@ -389,6 +389,43 @@ function flakeNormal(): THREE.CanvasTexture {
   return flakeTex;
 }
 
+/**
+ * Road film: a grey-brown haze that is thickest along the sills and behind
+ * the wheels, and that dulls the clearcoat where it lies. `inst` varies it
+ * from car to car by where each parked instance stands.
+ */
+export function roadFilm(sh: THREE.WebGLProgramParametersWithUniforms, inst: boolean): void {
+  sh.vertexShader = sh.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec4 vFilm;')
+    .replace('#include <begin_vertex>', `#include <begin_vertex>\nvFilm = vec4( position, ${inst ? 'fract( sin( dot( instanceMatrix[3].xz, vec2( 12.99, 78.23 ) ) ) * 437.58 )' : '0.45'} );`);
+  sh.fragmentShader = sh.fragmentShader
+    .replace(
+      '#include <common>',
+      `#include <common>
+varying vec4 vFilm;
+float filmHash( vec2 p ) { return fract( sin( dot( p, vec2( 41.3, 289.1 ) ) ) * 4375.85 ); }
+float filmNoise( vec2 p ) {
+  vec2 i = floor( p ), f = fract( p );
+  f = f * f * ( 3.0 - 2.0 * f );
+  return mix( mix( filmHash( i ), filmHash( i + vec2( 1.0, 0.0 ) ), f.x ), mix( filmHash( i + vec2( 0.0, 1.0 ) ), filmHash( i + 1.0 ), f.x ), f.y );
+}
+float filmAmt;`,
+    )
+    .replace(
+      '#include <roughnessmap_fragment>',
+      `#include <roughnessmap_fragment>
+{
+  vec2 fp = vec2( vFilm.z + vFilm.x * 0.7, vFilm.y );
+  float fn = filmNoise( fp * vec2( 2.2, 5.0 ) + vFilm.w * 31.0 ) * 0.6 + filmNoise( fp * vec2( 9.0, 17.0 ) ) * 0.4;
+  float low = 1.0 - smoothstep( 0.22, 0.5 + 0.5 * fn, vFilm.y );
+  filmAmt = clamp( ( low * ( 0.35 + 0.5 * fn ) + 0.07 * fn ) * mix( 0.25, 1.25, vFilm.w ), 0.0, 0.8 );
+  diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.135, 0.122, 0.105 ), filmAmt );
+  roughnessFactor = mix( roughnessFactor, 0.8, filmAmt );
+}`,
+    )
+    .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat *= 1.0 - 0.85 * filmAmt;\n#endif');
+}
+
 const paintCache = new Map<string, THREE.MeshPhysicalMaterial>();
 
 /**
@@ -413,6 +450,10 @@ export function carPaint(color: number, finish: PaintFinish, gaps: THREE.Texture
   if (metallic || finish === 'pearl') {
     m.normalMap = flakeNormal();
     m.normalScale.set(0.11, 0.11);
+  }
+  if (!livery) {
+    m.onBeforeCompile = (sh) => roadFilm(sh, false);
+    m.customProgramCacheKey = () => 'paint-film';
   }
   if (livery && gaps) {
     // liveried bodies: panel gaps multiply over the livery

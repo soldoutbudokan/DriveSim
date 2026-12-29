@@ -456,7 +456,7 @@ vec3 roomColor(vec2 p, vec3 rd, vec4 room, float depth, float seed, float kind, 
   // Against a sunlit street the eye sees interiors much darker than at
   // night, so lamps read dimmer by day.
   float day = uInteriorDay * shade * (0.35 + 0.65 * exp(-h.z / 2.2));
-  float lamp = lit * lampL * mix(0.2, 0.8, uCityNight) * (0.6 + 0.4 * exp(-h.z / 3.5));
+  float lamp = lit * lampL * mix(0.2, 1.5, uCityNight) * (0.6 + 0.4 * exp(-h.z / 3.5));
   if (style < 6.0) {
     // rooms are never evenly lit: downlights scallop the walls, corners and the
     // foot of the wall fall into shade, the floor shows a pool under each lamp
@@ -612,7 +612,8 @@ CitySurf evalCity(vec2 uv, vec2 duvx, vec2 duvy, float fw, out vec2 dh) {
   } else if (type == 8 || type == 9) {
     s.glass = 1.0;
     s.albedo = vec3(0.0);
-    s.rough = 0.03 + 0.03 * cnoise(uv * 3.0 + seed);
+    // even: varying it swims through the blur levels and paints wavy bands
+    s.rough = 0.035;
     // window space
     vec3 V = normalize(cameraPosition - wp);
     vec3 N = normalize(vCityNrm);
@@ -745,7 +746,7 @@ CitySurf evalCity(vec2 uv, vec2 duvx, vec2 duvy, float fw, out vec2 dh) {
     float seen = mix(shop ? 0.5 : 0.34, 0.95, uCityNight);
     s.emit = inside * (1.0 - F) * seen * (1.0 - paper) + neon * (1.0 - F * 0.5) * mix(0.6, 1.0, uCityNight);
     // old panes are never perfectly flat or coplanar: tilt each one a little
-    vec2 tilt = (vec2(ws, ws2) - 0.5) * 0.035 + vec2(0.0, 0.012 * sin(uv.x * 3.0 + ws * 6.0));
+    vec2 tilt = (vec2(ws, ws2) - 0.5) * 0.035 + vec2(0.0, 0.0022 * sin(uv.x * 2.1 + ws * 6.0));
     dh = vec2(dot(tilt, duvx), dot(tilt, duvy));
     s.f0 = vec3(shop ? 0.095 : 0.135);
     // a little dirt / dust film on the glass
@@ -830,7 +831,8 @@ CitySurf evalCity(vec2 uv, vec2 duvx, vec2 duvy, float fw, out vec2 dh) {
     c = lin(c);
     s.albedo = c * 0.9;
     s.rough = 0.4;
-    float lit = step(0.5, p1) * uCityNight;
+    // box signs glow; painted fascias catch the gooseneck lamps above them
+    float lit = mix(0.16, 1.0, step(0.5, p1)) * uCityNight;
     s.emit = c * lit * 2.2;
   } else if (type == 12) {
     float detail = 1.0 - smoothstep(0.002, 0.008, fw);

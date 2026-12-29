@@ -250,10 +250,12 @@ E('spa1', 'FS', 'KS', { lanesF: 2, lanesB: 2, ...SPA });
 E('spa2', 'KS', 'QS', { lanesF: 2, lanesB: 2, ...SPA });
 E('spa4', 'QS', 'PS', { lanesF: 1, lanesB: 1, limit: 40, kind: 'residential', name: 'Spadina Ave', area: 'Harbord Village', parkingF: true });
 
+/** University Avenue's planted centre median, m. */
+const UNI_MEDIAN = 6;
 const UNI = { limit: 50, kind: 'city' as const, name: 'University Ave', area: 'Downtown' };
-E('uni1', 'FU', 'KU', { lanesF: 2, lanesB: 2, ...UNI });
-E('uni2', 'KU', 'QU', { lanesF: 2, lanesB: 2, ...UNI });
-E('uni3', 'QU', 'PU', { lanesF: 2, lanesB: 2, limit: 50, kind: 'city', name: 'University Ave', area: 'Downtown', bike: true });
+E('uni1', 'FU', 'KU', { lanesF: 2, lanesB: 2, ...UNI, median: UNI_MEDIAN });
+E('uni2', 'KU', 'QU', { lanesF: 2, lanesB: 2, ...UNI, median: UNI_MEDIAN });
+E('uni3', 'QU', 'PU', { lanesF: 2, lanesB: 2, limit: 50, kind: 'city', name: 'University Ave', area: 'Downtown', bike: true, median: UNI_MEDIAN });
 E('uni4', 'PU', 'US', { lanesF: 1, lanesB: 1, limit: 40, kind: 'residential', name: 'University Ave', area: 'Harbord Village', parkingB: true, bike: true });
 
 const MCC = { limit: 50, kind: 'city' as const, name: 'McCaul Ave', area: 'Downtown' };
