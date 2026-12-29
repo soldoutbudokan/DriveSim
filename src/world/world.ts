@@ -17,6 +17,7 @@ import { buildRoadGeometry, type RoadGroup } from './geometry';
 import { junctionPaved } from './road/layout';
 import { ROAD_CANYON_AMBIENT } from './road/surfaces';
 import { SignalSystem, type LightState } from './signals';
+import { cutGroundUnderRoads } from './road/groundMask';
 import { buildProps, type PropsResult } from './props';
 import { ExpressTraffic, expressNetwork } from './express';
 import { buildFarCity, type FarCityHandle } from './landmarks';
@@ -70,6 +71,7 @@ export class CityWorld implements WorldBase {
     const express = expressNetwork();
     this.expressRoads = buildRoadGeometry(express);
     this.group.add(this.expressRoads);
+    cutGroundUnderRoads(this.props.ground, [this.roads, this.expressRoads]);
     this.express = new ExpressTraffic();
     this.group.add(this.express.group);
     this.far = buildFarCity(this.net, express);

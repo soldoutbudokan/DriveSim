@@ -204,12 +204,12 @@ export interface GroundOpts {
 
 /**
  * The district's ground plane (2.6 × 2.3 km lawn under everything) plus the
- * far rolling hills. Returns the ground material (its color / normalScale /
+ * far rolling hills. Returns the ground mesh (its material's color / normalScale /
  * roughness / map.repeat stay drivable, e.g. by the snow hook). For other
  * lawn surfaces (parks, boulevards, yards) use lawnMaterial() on geometry
  * with UVs in metres.
  */
-export function buildGround(group: THREE.Group, opts: GroundOpts = {}): THREE.MeshStandardMaterial {
+export function buildGround(group: THREE.Group, opts: GroundOpts = {}): THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial> {
   const mat = lawnMaterial({ mode: opts.mode, wear: opts.wear });
   // everything else in the district sits on top of this plane: bias it back so
   // depth interpolation across its big triangles can never win over a road
@@ -227,5 +227,5 @@ export function buildGround(group: THREE.Group, opts: GroundOpts = {}): THREE.Me
   plane.receiveShadow = true;
   group.add(plane);
   // (the far city, lake and islands beyond the district come from landmarks.ts)
-  return mat;
+  return plane;
 }

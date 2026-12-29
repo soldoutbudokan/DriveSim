@@ -40,6 +40,8 @@ export interface PropsResult {
   group: THREE.Group;
   cones: Cone[];
   parked: ParkedCars;
+  /** The lawn plane under the district. */
+  ground: THREE.Mesh;
   /** Drive night factor 0..1: window/streetlight emissives. */
   setNight(f: number): void;
   /** Snow cover 0..1 on grass and roofs. */
@@ -83,7 +85,8 @@ export function buildProps(net: RoadNetwork, collision: CollisionWorld, seed = 2
   };
 
   /* ---------------- ground, water, landmark ---------------- */
-  const groundMat = buildGround(group);
+  const ground = buildGround(group);
+  const groundMat = ground.material;
   const furn = new Furniture(collision, rng);
   // the lake, CN Tower and the far city come from landmarks.ts (World.far)
 
@@ -526,7 +529,7 @@ export function buildProps(net: RoadNetwork, collision: CollisionWorld, seed = 2
     groundMat.map!.repeat.setScalar(f > 0.5 ? 1 / 40 : 1 / 4);
   };
 
-  return { group, cones, parked, setNight, setSnow };
+  return { group, cones, parked, ground, setNight, setSnow };
 }
 
 function pathSlab(w: number, d: number): THREE.BufferGeometry {
