@@ -10,6 +10,7 @@
  */
 
 import * as THREE from 'three';
+import { noSnow } from '../render/snowCover';
 import { canvas } from '../world/materials';
 import { clamp, damp, mulberry32 } from '../core/math';
 import { CAR_DIMS, type BuiltCar, type CarKind, type CarLightMats } from './vehicleTypes';
@@ -120,7 +121,7 @@ function contactShadow(L: number, W: number, axles: readonly number[], track: nu
   t.colorSpace = THREE.NoColorSpace;
   const m = new THREE.Mesh(
     new THREE.PlaneGeometry(gw, gl).rotateX(-Math.PI / 2),
-    new THREE.MeshStandardMaterial({
+    noSnow(new THREE.MeshStandardMaterial({
       color: 0x0b0c0d,
       alphaMap: t,
       transparent: true,
@@ -131,7 +132,7 @@ function contactShadow(L: number, W: number, axles: readonly number[], track: nu
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
-    }),
+    })),
   );
   m.position.y = 0.012;
   m.renderOrder = 1;

@@ -459,7 +459,7 @@ export class Cockpit {
     const con: V3[][] = [];
     for (let i = 0; i <= 16; i++) {
       const z = 0.68 - (1.06 * i) / 16;
-      const y = z > 0.35 ? 0.62 + (z - 0.35) * 0.42 : 0.62 - 0.02 * Math.sin((0.35 - z) * 3);
+      const y = z > 0.35 ? 0.62 + (z - 0.35) * 0.12 : 0.62 - 0.02 * Math.sin((0.35 - z) * 3);
       con.push(smoothProfile([[0.155, 0.25], [0.15, y - 0.03], [0.13, y], [0, y + 0.004], [-0.13, y], [-0.15, y - 0.03], [-0.155, 0.25]], 4).map(([x, yy]): V3 => [x, yy, z]));
     }
     add(softLo, sheet(con));

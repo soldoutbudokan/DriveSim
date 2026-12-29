@@ -303,8 +303,8 @@ vec3 roomColor(vec2 p, vec3 rd, vec4 room, float depth, float seed, float kind, 
     floorC = vec3(0.2, 0.19, 0.17); ceilC = vec3(0.05);
     lampC = vec3(1.0, 0.64, 0.34); lampL = 0.24;
   } else if (style == 3.0) {
-    wallC = vec3(0.8, 0.79, 0.77); floorC = r3 < 0.5 ? vec3(0.42, 0.42, 0.41) : vec3(0.3, 0.2, 0.12); ceilC = vec3(0.8);
-    lampC = vec3(1.0, 0.94, 0.86); lampL = 0.46;
+    wallC = r1 < 0.3 ? vec3(0.62, 0.6, 0.56) : (r1 < 0.5 ? vec3(0.34, 0.4, 0.37) : (r1 < 0.68 ? vec3(0.5, 0.36, 0.26) : (r1 < 0.84 ? vec3(0.2, 0.25, 0.32) : vec3(0.55, 0.47, 0.36)))); floorC = r3 < 0.5 ? vec3(0.42, 0.42, 0.41) : vec3(0.3, 0.2, 0.12); ceilC = vec3(0.8);
+    lampC = vec3(1.0, 0.86, 0.7); lampL = 0.4;
   } else if (style == 4.0) {
     wallC = vec3(0.4, 0.39, 0.37); floorC = vec3(0.26, 0.25, 0.24); ceilC = vec3(0.45);
     lampL = 0.0;
@@ -334,7 +334,12 @@ vec3 roomColor(vec2 p, vec3 rd, vec4 room, float depth, float seed, float kind, 
     } else if (style == 3.0) {
       // artworks / mirrors
       float ax = fract(h.x / 1.9 + r1);
-      if (y > 1.1 && y < 2.0 && ax > 0.2 && ax < 0.75) c = mix(vec3(0.1, 0.12, 0.15), vec3(0.5, 0.35, 0.2), ch12(vec2(floor(h.x / 1.9 + r1), seed)));
+      float ai = ch12(vec2(floor(h.x / 1.9 + r1), seed));
+      if (y > 1.1 && y < 2.0 && ax > 0.2 && ax < 0.75) c = (y < 1.14 || y > 1.96 || ax < 0.22 || ax > 0.73) ? vec3(0.05) : mix(vec3(0.1, 0.12, 0.15), vec3(0.5, 0.35, 0.2), ai) * (0.7 + 0.6 * cnoise(h.xy * 3.0 + seed));
+      // a doorway to the back room, and a reception desk before it
+      float dm = room.x + (room.y - room.x) * (0.25 + 0.5 * r2);
+      if (abs(h.x - dm) < 0.45 && y < 2.1) c = abs(h.x - dm) > 0.4 || y > 2.05 ? vec3(0.3, 0.2, 0.12) : vec3(0.035, 0.03, 0.028);
+      if (abs(h.x - dm - 1.0) < 0.9 && y < 1.05) c = y > 1.0 ? vec3(0.5, 0.47, 0.42) : vec3(0.2, 0.12, 0.07) * (0.85 + 0.3 * step(0.5, fract(h.x / 0.12)));
     } else if (style == 4.0) {
       if (fract(h.x / 2.3 + r1) < 0.08) c *= 0.6;
     } else {
@@ -442,7 +447,21 @@ vec3 roomColor(vec2 p, vec3 rd, vec4 room, float depth, float seed, float kind, 
   // Against a sunlit street the eye sees interiors much darker than at
   // night, so lamps read dimmer by day.
   float day = uInteriorDay * shade * (0.35 + 0.65 * exp(-h.z / 2.2));
-  float lamp = lit * lampL * mix(0.36, 1.0, uCityNight) * (0.6 + 0.4 * exp(-h.z / 3.5));
+  float lamp = lit * lampL * mix(0.36, 0.8, uCityNight) * (0.6 + 0.4 * exp(-h.z / 3.5));
+  if (style < 6.0) {
+    // rooms are never evenly lit: downlights scallop the walls, corners and the
+    // foot of the wall fall into shade, the floor shows a pool under each lamp
+    float ex = min(h.x - room.x, room.y - h.x);
+    float ez = min(h.z, depth - h.z);
+    float corner = t == tz ? ex : (t == ty ? min(ex, ez) : ez);
+    float ao = (0.55 + 0.45 * smoothstep(0.0, 0.7, corner)) * (0.6 + 0.4 * smoothstep(0.0, 0.5, min(y, ceilY - y) + (t == ty ? 9.0 : 0.0)));
+    float along = t == tz ? h.x : h.z;
+    float sx = (fract(along / 1.5 + r2) - 0.5) * 1.5;
+    float drop = max(ceilY - y, 0.0);
+    float scallop = t == ty ? 0.75 + 0.35 * exp(-(sx * sx) * 3.0) : 0.42 + 1.0 * exp(-sx * sx / (0.05 + 0.3 * drop)) * exp(-drop * 0.75) * smoothstep(0.0, 0.25, drop);
+    lamp *= ao * scallop;
+    day *= mix(1.0, ao, 0.7);
+  }
   return c * (day + lamp * lampC) + glow * mix(0.22, 1.0, uCityNight);
 }
 
@@ -921,7 +940,7 @@ diffuseColor.rgb = cs.albedo;`,
 if (cs.glass > 0.5) { material.specularColor = cs.f0; material.specularF90 = 1.0; }`,
       );
   };
-  m.customProgramCacheKey = () => 'city-v3';
+  m.customProgramCacheKey = () => 'city-v4';
   shared = m;
   return m;
 }
