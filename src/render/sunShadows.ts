@@ -34,6 +34,33 @@ float sunCascadeWeight(const in int idx, const in float viewDepth) {
 }
 `;
 
+/**
+ * three's PCF rotates five samples per pixel with a noise pattern, which shows
+ * up as a dotted weave on every shadow edge and grazing surface. This is the
+ * fixed 5x5-texel tent (nine bilinear compares): smooth and still.
+ */
+const TENT_GLSL = /* glsl */ `
+				vec2 uvT = shadowCoord.xy * shadowMapSize;
+				vec2 baseT = floor( uvT + 0.5 );
+				vec2 st = uvT + 0.5 - baseT;
+				baseT = ( baseT - 0.5 ) / shadowMapSize;
+				vec3 uw = vec3( 4.0 - 3.0 * st.x, 7.0, 1.0 + 3.0 * st.x );
+				vec3 vw = vec3( 4.0 - 3.0 * st.y, 7.0, 1.0 + 3.0 * st.y );
+				vec3 uo = vec3( ( 3.0 - 2.0 * st.x ) / uw.x - 2.0, ( 3.0 + st.x ) / uw.y, st.x / uw.z + 2.0 ) / shadowMapSize.x;
+				vec3 vo = vec3( ( 3.0 - 2.0 * st.y ) / vw.x - 2.0, ( 3.0 + st.y ) / vw.y, st.y / vw.z + 2.0 ) / shadowMapSize.y;
+				shadow = (
+					uw.x * vw.x * texture( shadowMap, vec3( baseT + vec2( uo.x, vo.x ), shadowCoord.z ) ) +
+					uw.y * vw.x * texture( shadowMap, vec3( baseT + vec2( uo.y, vo.x ), shadowCoord.z ) ) +
+					uw.z * vw.x * texture( shadowMap, vec3( baseT + vec2( uo.z, vo.x ), shadowCoord.z ) ) +
+					uw.x * vw.y * texture( shadowMap, vec3( baseT + vec2( uo.x, vo.y ), shadowCoord.z ) ) +
+					uw.y * vw.y * texture( shadowMap, vec3( baseT + vec2( uo.y, vo.y ), shadowCoord.z ) ) +
+					uw.z * vw.y * texture( shadowMap, vec3( baseT + vec2( uo.z, vo.y ), shadowCoord.z ) ) +
+					uw.x * vw.z * texture( shadowMap, vec3( baseT + vec2( uo.x, vo.z ), shadowCoord.z ) ) +
+					uw.y * vw.z * texture( shadowMap, vec3( baseT + vec2( uo.y, vo.z ), shadowCoord.z ) ) +
+					uw.z * vw.z * texture( shadowMap, vec3( baseT + vec2( uo.z, vo.z ), shadowCoord.z ) )
+				) / 144.0;
+`;
+
 let installed = false;
 export function installSunCascades(): void {
   if (installed) return;
@@ -48,6 +75,13 @@ export function installSunCascades(): void {
     anchor,
     `${anchor}\n\t\tdirectLight.color *= sunCascadeWeight( UNROLLED_LOOP_INDEX, - geometryPosition.z );`,
   );
+  {
+    const chunk = THREE.ShaderChunk.shadowmap_pars_fragment;
+    const from = chunk.indexOf('vec2 texelSize = vec2( 1.0 ) / shadowMapSize;');
+    const to = chunk.indexOf(') * 0.2;', from);
+    if (from < 0 || to < 0) console.warn('sunShadows: PCF anchor not found; keeping the default filter');
+    else THREE.ShaderChunk.shadowmap_pars_fragment = chunk.slice(0, from) + TENT_GLSL + chunk.slice(to + ') * 0.2;'.length);
+  }
   // declare the helper next to the other light uniforms
   THREE.ShaderChunk.lights_pars_begin = `${THREE.ShaderChunk.lights_pars_begin}\n${WEIGHT_GLSL}`;
   Object.assign(THREE.UniformsLib.lights, cascadeUniforms);
@@ -89,7 +123,7 @@ export class SunShadows {
   constructor(lights: readonly THREE.DirectionalLight[]) {
     this.lights = lights;
     const bias = [-0.00012, -0.0002, -0.0004];
-    const normalBias = [0.012, 0.03, 0.12];
+    const normalBias = [0.016, 0.04, 0.14];
     const radius = [2.0, 1.5, 1.2];
     lights.forEach((l, i) => {
       l.castShadow = true;

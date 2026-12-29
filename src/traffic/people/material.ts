@@ -175,14 +175,61 @@ export function peopleMaterial(): THREE.MeshStandardMaterial {
 function patchPbr(m: THREE.MeshStandardMaterial): void {
   m.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec2 pbr;\nvarying vec2 vPbr;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvPbr = pbr;');
+      .replace('#include <common>', '#include <common>\nattribute vec4 pbr;\nvarying vec4 vPbr;\nvarying vec3 vBind;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvPbr = pbr;\n\tvBind = position;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vPbr;')
+      .replace('#include <common>', `#include <common>
+varying vec4 vPbr;
+varying vec3 vBind;
+float pHash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float pNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+  return mix(mix(pHash(i), pHash(i+vec2(1,0)), f.x), mix(pHash(i+vec2(0,1)), pHash(i+vec2(1,1)), f.x), f.y); }`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+  float hairK = smoothstep(0.75, 0.95, vPbr.z);
+  float clothK = (1.0 - hairK) * smoothstep(0.25, 0.45, vPbr.z);
+  float strand = 0.5;
+  float hairLod = 0.0;
+  if (hairK > 0.0) {
+    // strands fall from the crown: azimuth around the head, barely varying with height
+    float az = atan(vBind.x, vBind.z + 0.012);
+    float px = length(fwidth(vBind)) * 1.0;
+    hairLod = 1.0 - smoothstep(0.0016, 0.006, px);
+    float sway = 0.10 * sin(vBind.y * 21.0 + az * 3.0) + 0.05 * sin(vBind.y * 47.0);
+    float wide = pNoise(vec2((az + sway) * 9.0, vBind.y * 3.0));
+    float fine = pNoise(vec2((az + sway) * 46.0, vBind.y * 7.0));
+    if (vPbr.x > 0.68) {
+      // curls: small round clumps instead of falling strands
+      wide = pNoise(vec2(az * 14.0, vBind.y * 95.0));
+      fine = pNoise(vec2(az * 34.0 + 4.0, vBind.y * 230.0));
+    }
+    strand = mix(wide, fine, 0.55 * hairLod);
+    diffuseColor.rgb *= mix(1.0, 0.5 + 1.0 * strand, 0.85);
+    // loose ends: locks of different length instead of a cut edge
+    if (vPbr.w < 0.5 * pNoise(vec2((az + sway) * 15.0, 3.0)) + 0.3 * fine * hairLod - 0.04) discard;
+  }
+  if (clothK > 0.0) {
+    // broad folds and wear so garments are not one flat colour
+    float w = pNoise(vBind.xy * vec2(9.0, 5.0) + vBind.z * 7.0) * 0.6 + pNoise(vBind.xy * 23.0 + vBind.z * 19.0) * 0.4;
+    diffuseColor.rgb *= mix(1.0, 0.8 + 0.4 * w, clothK);
+  }`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+  {
+    vec3 up = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+    vec3 side = normalize(cross(up, normal) + 1e-4);
+    normal = normalize(normal + side * hairK * (strand - 0.5) * 1.1);
+    if (clothK > 0.0) {
+      // drape: soft diagonal wrinkles
+      float e = 0.012;
+      vec2 q = vec2(vBind.x + vBind.z * 0.8, vBind.y * 0.75 + vBind.x * 0.35) * 17.0;
+      float c0 = pNoise(q);
+      vec2 dn = vec2(pNoise(q + vec2(0.25, 0.0)) - c0, pNoise(q + vec2(0.0, 0.25)) - c0);
+      normal = normalize(normal - (side * dn.x + up * dn.y) * 0.75 * clothK);
+    }
+  }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = max( roughness * vPbr.x, 0.04 );')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metalness * vPbr.y;');
   };
-  m.customProgramCacheKey = (): string => 'people-pbr-v1';
+  m.customProgramCacheKey = (): string => 'people-pbr-v2';
 }
 
 /* ------------------------------------------------------------------ */

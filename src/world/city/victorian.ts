@@ -63,6 +63,9 @@ const REVEAL = 0.22;
 const GLASS_T = -0.17;
 
 /** Total height (top of parapet/cornice) for a spec. */
+/** Overlap between coplanar wall pieces, metres. */
+const LAP = 0.005;
+
 export function vicHeight(o: VicOpts): number {
   return o.gfH + (o.storeys - 1) * o.upH + (o.cornice === 0 ? 0.95 : 0.8);
 }
@@ -318,20 +321,21 @@ function upperFloor(b: CityBuilder, W: Wall, o: VicOpts, yb: number, top: number
   if (y1 < y0 + 1.2) y1 = y0 + 1.2;
   const yTop = y1 + rise + band;
   b.m(o.wallSurf, o.wall, 0, o.peel);
-  // below the sills and above the arches
-  W.rect(0, o.w, yb, y0 - 0.1);
-  W.rect(0, o.w, yTop, top);
+  // below the sills and above the arches; pieces overlap by LAP so no pinholes
+  // sparkle where the edges of one meet the middle of another
+  W.rect(0, o.w, yb - LAP, y0 - 0.1 + LAP);
+  W.rect(0, o.w, yTop - LAP, top);
   // piers
   let s = 0;
   for (let i = 0; i < n; i++) {
     const w0 = gap + i * (ww + gap);
     b.m(o.wallSurf, o.wall, 0, o.peel);
-    W.rect(s, w0, y0 - 0.1, yTop);
+    W.rect(Math.max(0, s - LAP), w0 + LAP, y0 - 0.1, yTop);
     window1(b, W, o, w0, w0 + ww, y0, y1, rise, band, yTop, k * 16 + i);
     s = w0 + ww;
   }
   b.m(o.wallSurf, o.wall, 0, o.peel);
-  W.rect(s, o.w, y0 - 0.1, yTop);
+  W.rect(s - LAP, o.w, y0 - 0.1, yTop);
 }
 
 function window1(b: CityBuilder, W: Wall, o: VicOpts, s0: number, s1: number, y0: number, y1: number, rise: number, band: number, yTop: number, idx: number): void {
@@ -368,7 +372,7 @@ function window1(b: CityBuilder, W: Wall, o: VicOpts, s0: number, s1: number, y0
       b.quad(f.p(xa, y1, GLASS_T), f.p(xb, y1, GLASS_T), f.p(xb, ib, GLASS_T), f.p(xa, ia, GLASS_T), [xa - s0, y1 - y0], [xb - s0, y1 - y0], [xb - s0, ib - y0], [xa - s0, ia - y0]);
       // arch soffit
       b.m(o.wallSurf, o.wall, 0, o.peel);
-      b.quad(f.p(xa, ia, -REVEAL), f.p(xb, ib, -REVEAL), f.p(xb, ib, 0), f.p(xa, ia, 0), [xa, 0], [xb, 0], [xb, REVEAL], [xa, REVEAL]);
+      b.quad(f.p(xa, ia, -REVEAL), f.p(xb, ib, -REVEAL), f.p(xb, ib, 0.013), f.p(xa, ia, 0.013), [xa, 0], [xb, 0], [xb, REVEAL], [xa, REVEAL]);
       // voussoir band (soldier bricks: radial UVs)
       b.m(o.trimSurf, o.trim, 14);
       const la = (xa - sc) / R;
@@ -376,7 +380,10 @@ function window1(b: CityBuilder, W: Wall, o: VicOpts, s0: number, s1: number, y0
       b.quad(f.p(xa, ia, 0.012), f.p(xb, ib, 0.012), f.p(xb, ob, 0.012), f.p(xa, oa, 0.012), [0, la * R], [0, lb * R], [band, lb * R], [band, la * R]);
       // wall above the band
       b.m(o.wallSurf, o.wall, 0, o.peel);
-      if (yTop - Math.max(oa, ob) > 0.002) b.quad(f.p(xa, oa, 0), f.p(xb, ob, 0), f.p(xb, yTop, 0), f.p(xa, yTop, 0), [xa, oa], [xb, ob], [xb, yTop], [xa, yTop]);
+      if (yTop - Math.max(oa, ob) > 0.002) {
+        const l = 0.03; // tucked behind the proud band
+        b.quad(f.p(xa, oa - l, 0), f.p(xb, ob - l, 0), f.p(xb, yTop + LAP, 0), f.p(xa, yTop + LAP, 0), [xa, oa - l], [xb, ob - l], [xb, yTop + LAP], [xa, yTop + LAP]);
+      }
     }
     // the band's edge where it stands proud of the wall
     b.m(o.trimSurf, o.trim, 14);
@@ -447,8 +454,8 @@ function flank(b: CityBuilder, f: Frame, o: VicOpts, H: number, left: boolean): 
     const yy0 = yb + 0.85;
     const yy1 = yy0 + Math.min(1.7, o.upH - 1.3);
     b.m(o.wallSurf === Surf.BrickPainted ? Surf.BrickPainted : Surf.Brick, o.wallSurf === Surf.BrickPainted ? o.wall : o.backBrick, 0, o.peel);
-    W.rect(0, o.depth, yb, yy0);
-    W.rect(0, o.depth, yy1, top);
+    W.rect(0, o.depth, yb - LAP, yy0 + LAP);
+    W.rect(0, o.depth, yy1 - LAP, top);
     const span = o.depth - 2;
     const gap = (span - n * 0.9) / (n + 1);
     let s = 0;
@@ -456,7 +463,7 @@ function flank(b: CityBuilder, f: Frame, o: VicOpts, H: number, left: boolean): 
       const a = 1 + gap + i * (0.9 + gap);
       const a0 = left ? a : a;
       b.m(o.wallSurf === Surf.BrickPainted ? Surf.BrickPainted : Surf.Brick, o.wallSurf === Surf.BrickPainted ? o.wall : o.backBrick, 0, o.peel);
-      W.rect(s, a0, yy0, yy1);
+      W.rect(Math.max(0, s - LAP), a0 + LAP, yy0, yy1);
       W.sideR(a0, yy0, yy1, -0.18, 0);
       W.sideL(a0 + 0.9, yy0, yy1, -0.18, 0);
       W.top(a0, a0 + 0.9, yy0, -0.18, 0);

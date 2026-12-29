@@ -91,7 +91,7 @@ const SKIN: Array<[number, number]> = [
 const HAIR_DARK = [0x16110e, 0x1d1510, 0x241a13];
 const HAIR_BROWN = [0x3a281b, 0x4a3322, 0x5e4229];
 const HAIR_LIGHT = [0x8a6a44, 0xa4875c, 0xb79b6c];
-const HAIR_GREY = [0x7d7973, 0x9c9891, 0xb9b5ae];
+const HAIR_GREY = [0x5f5a54, 0x77726b, 0x928d85];
 const HAIR_RED = [0x6a3219, 0x7d3e1f];
 
 const PUFFER: Array<[number, number]> = [
@@ -375,7 +375,7 @@ function finishLook(rng: Rng, b: LookBuild, keepHair: boolean): PersonLook {
   const darkSkin = SKIN.findIndex((s) => s[0] === skin) >= 6;
   const age = isChild ? 0 : rng();
   let hairCol: number;
-  if (age > 0.82) hairCol = pick(rng, HAIR_GREY);
+  if (age > 0.9) hairCol = pick(rng, HAIR_GREY);
   else if (darkSkin) hairCol = pick(rng, HAIR_DARK);
   else hairCol = pickW(rng, [[pick(rng, HAIR_DARK), 5], [pick(rng, HAIR_BROWN), 4], [pick(rng, HAIR_LIGHT), 1.6], [pick(rng, HAIR_RED), 0.4]]);
   if (!keepHair && hair === 'bald' && age < 0.4 && rng() < 0.5) hair = 'buzz';

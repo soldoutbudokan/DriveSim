@@ -75,11 +75,11 @@ const TORSO_M = [
   [0.7, 0.164, 0.116, 0.099, -0.003],
   [0.735, 0.171, 0.119, 0.105, -0.005],
   [0.765, 0.176, 0.113, 0.107, -0.008],
-  [0.79, 0.183, 0.097, 0.101, -0.012],
-  [0.806, 0.181, 0.084, 0.09, -0.016],
-  [0.82, 0.164, 0.07, 0.079, -0.02],
-  [0.832, 0.127, 0.058, 0.066, -0.022],
-  [0.842, 0.072, 0.05, 0.055, -0.022],
+  [0.785, 0.18, 0.099, 0.102, -0.012],
+  [0.8, 0.168, 0.086, 0.092, -0.016],
+  [0.815, 0.139, 0.072, 0.08, -0.02],
+  [0.83, 0.1, 0.058, 0.066, -0.022],
+  [0.845, 0.064, 0.05, 0.055, -0.022],
 ] as const;
 const TORSO_F = [
   [0.462, 0.105, 0.058, 0.075, 0],
@@ -93,11 +93,11 @@ const TORSO_F = [
   [0.695, 0.143, 0.12, 0.088, -0.003],
   [0.72, 0.147, 0.125, 0.091, -0.004],
   [0.75, 0.151, 0.108, 0.094, -0.007],
-  [0.78, 0.162, 0.092, 0.092, -0.011],
-  [0.8, 0.165, 0.079, 0.084, -0.015],
-  [0.816, 0.15, 0.064, 0.07, -0.019],
-  [0.83, 0.115, 0.053, 0.058, -0.021],
-  [0.842, 0.064, 0.046, 0.05, -0.021],
+  [0.78, 0.16, 0.092, 0.092, -0.011],
+  [0.798, 0.15, 0.08, 0.084, -0.015],
+  [0.813, 0.125, 0.066, 0.072, -0.019],
+  [0.829, 0.089, 0.053, 0.058, -0.021],
+  [0.845, 0.057, 0.046, 0.05, -0.021],
 ] as const;
 /** Leg (per side): yFrac, half width, front, back. */
 const LEG = [
@@ -184,12 +184,12 @@ const G = (g: Partial<Garment> & { hem: number; t: number; collar: Collar; rough
   ...g,
 });
 const OUTER: Record<Exclude<Outer, 'none'>, Garment> = {
-  puffer: G({ hem: 0.462, t: 0.034, quilt: 0.092, flare: 0.012, collar: 'stand', rough: 0.42, sleeveT: 0.026, band: true }),
-  pufferLong: G({ hem: 0.265, t: 0.03, quilt: 0.105, flare: 0.032, collar: 'hood', rough: 0.42, sleeveT: 0.026 }),
+  puffer: G({ hem: 0.462, t: 0.029, quilt: 0.075, flare: 0.012, collar: 'stand', rough: 0.62, sleeveT: 0.02, band: true }),
+  pufferLong: G({ hem: 0.265, t: 0.026, quilt: 0.085, flare: 0.032, collar: 'hood', rough: 0.62, sleeveT: 0.019 }),
   trench: G({ hem: 0.3, t: 0.013, flare: 0.075, collar: 'lapel', rough: 0.78, sleeveT: 0.011, belt: 0.612 }),
   overcoat: G({ hem: 0.325, t: 0.017, flare: 0.05, collar: 'lapel', rough: 0.93, sleeveT: 0.014 }),
-  leather: G({ hem: 0.515, t: 0.014, collar: 'zip', rough: 0.5, sleeveT: 0.011, band: true }),
-  shell: G({ hem: 0.47, t: 0.019, flare: 0.008, collar: 'hood', rough: 0.5, sleeveT: 0.016 }),
+  leather: G({ hem: 0.515, t: 0.014, collar: 'zip', rough: 0.6, sleeveT: 0.011, band: true }),
+  shell: G({ hem: 0.47, t: 0.019, flare: 0.008, collar: 'hood', rough: 0.72, sleeveT: 0.016 }),
   hoodie: G({ hem: 0.49, t: 0.012, collar: 'hood', rough: 0.97, sleeveT: 0.01, band: true }),
   denim: G({ hem: 0.525, t: 0.012, collar: 'zip', rough: 0.9, sleeveT: 0.01, band: true }),
   fleece: G({ hem: 0.5, t: 0.013, collar: 'stand', rough: 0.98, sleeveT: 0.011, band: true }),
@@ -367,7 +367,7 @@ class BodyBuilder {
     // legs
     const kneeYf = d.joints[B.shinL].y / Ha;
     // thighs hidden under a long coat are slimmer so they never poke through it
-    const coatHem = this.longCoat && this.g ? this.g.hem : 2;
+    const coatHem = this.longCoat && this.g ? this.g.hem : L.bottom === 'skirt' ? 0.36 : 2;
     for (const side of [1, -1]) {
       const thigh = side > 0 ? B.thighL : B.thighR;
       const shin = side > 0 ? B.shinL : B.shinR;
@@ -382,7 +382,7 @@ class BodyBuilder {
         const gi = d.p.girth - 1;
         const th = 1 + gi * 0.55 * sm((yf - 0.3) / 0.2) + 0.05 * d.p.fem * sm((yf - 0.33) / 0.1);
         // above the crotch the thigh tucks inside the pelvis shell
-        const tuck = (1 - 0.3 * sm((yf - 0.465) / 0.05)) * (yf > coatHem + 0.03 ? 0.86 : 1);
+        const tuck = (1 - 0.3 * sm((yf - 0.465) / 0.05)) * (1 - 0.36 * sm((yf - coatHem) / 0.07));
         let w = tableAt(LEG, yf, 1) * s * th * tuck + t;
         let f = tableAt(LEG, yf, 2) * s * th * tuck + t;
         let b = tableAt(LEG, yf, 3) * s * th * tuck + t;
@@ -520,10 +520,10 @@ class BodyBuilder {
             ? G({ hem: 0.51, t: 0.008, collar: 'stand', rough: 0.96, region: Region.inner })
             : G({ hem: 0.51, t: 0.007, collar: 'crew', rough: 0.95, region: Region.inner, band: L.inner === 'sweater' });
     const gar = g ?? innerG;
-    const top = 0.842;
+    const top = 0.845;
     // ring heights: profile rows + quilting subdivisions
     const ys = new Set<number>();
-    const base = [0.255, 0.3, 0.35, 0.4, 0.44, 0.462, 0.475, 0.495, 0.52, 0.555, 0.59, 0.62, 0.66, 0.7, 0.735, 0.765, 0.79, 0.806, 0.82, 0.832, top];
+    const base = [0.255, 0.3, 0.35, 0.4, 0.44, 0.462, 0.475, 0.495, 0.52, 0.555, 0.59, 0.62, 0.66, 0.7, 0.735, 0.765, 0.785, 0.8, 0.814, 0.828, top];
     for (const y of base) if (y >= gar.hem - 1e-6) ys.add(y);
     ys.add(gar.hem);
     if (gar.belt) for (const y of [gar.belt - 0.012, gar.belt, gar.belt + 0.012]) ys.add(y);
@@ -537,7 +537,7 @@ class BodyBuilder {
     const quiltK = (yf: number): number => {
       if (q <= 0 || yf > 0.795) return 1;
       const ph = Math.abs(Math.sin((Math.PI * (yf - gar.hem)) / q));
-      return 0.55 + 0.45 * Math.sqrt(ph);
+      return 0.74 + 0.26 * Math.sqrt(ph);
     };
     const hemW = this.torso(0.495);
     const rings: Ring[] = yl.map((yf) => {
@@ -707,19 +707,27 @@ class BodyBuilder {
         const sub = this.det >= 1 ? 4 : 2;
         for (let x = 0.02; x < total - 0.03; x += quilt / sub) dists.add(Math.round(x * 1e4) / 1e4);
       }
-      const dl = [...dists].sort((a, b) => a - b);
-      const qk = (x: number): number => (quilt > 0 && x > 0.01 ? 0.55 + 0.45 * Math.sqrt(Math.abs(Math.sin((Math.PI * x) / quilt))) : 1);
-      const rings: Ring[] = dl.map((x) => {
-        const a = (x * 0.562) / total;
+      const qk = (x: number): number => (quilt > 0 && x > 0.01 ? 0.76 + 0.24 * Math.sqrt(Math.abs(Math.sin((Math.PI * x) / quilt))) : 1);
+      // the sleeve leaves the body sideways from inside the shoulder and rolls
+      // over the deltoid into the hanging arm (a quarter turn), so there is no cap
+      const arcR = 0.062 * s;
+      const drop = 0.036 * s;
+      const x0 = -0.03 * s;
+      const x1 = arcR + drop;
+      for (const k of [0.15, 0.3, 0.45, 0.6, 0.75, 0.9, 1]) dists.add(x0 + (x1 - x0) * k);
+      const dl2 = [...dists].filter((x) => x >= x0 - 1e-6).sort((a, b) => a - b);
+      const rings: Ring[] = dl2.map((x) => {
+        const a = (Math.max(x, 0.03 * s) * 0.562) / total;
         const rx = tableAt(ARM, a, 1) * scale;
         const rf = tableAt(ARM, a, 2) * scale;
-        const top = x < 0 ? sm((x + 0.03 * s) / (0.028 * s)) : 1;
         const cuffEnd = x > total - 0.035 ? 0.6 + 0.4 * sm((total - x) / 0.03) : 1;
-        const st = sleeveT * qk(x) * top * (x > total - 0.02 ? 0.8 : 1);
-        // above the joint the cap leans in toward the neck (deltoid over the
-        // acromion) so the shoulder line runs on from the trapezius
-        const lean = x < 0 ? 0.05 * s * sm(-x / (0.03 * s)) : 0;
-        return hring(j.x + side * (0.002 - lean), j.y - x, j.z + 0.004 * s, rx + st * cuffEnd, rf + st * cuffEnd, rf + st * cuffEnd, 2);
+        const st = sleeveT * qk(x) * (x > total - 0.02 ? 0.8 : 1);
+        const phi = x < x1 ? (Math.PI / 2) * (1 - (x - x0) / (x1 - x0)) : 0;
+        const cx = j.x + side * (0.002 - arcR * (1 - Math.cos(phi)));
+        const cy = x < x1 ? j.y - x1 + arcR * Math.sin(phi) : j.y - x;
+        const ring = hring(cx, cy, j.z + 0.004 * s, rx + st * cuffEnd, rf + st * cuffEnd, rf + st * cuffEnd, 2);
+        if (phi > 0) ring.u = new THREE.Vector3(Math.cos(phi), side * Math.sin(phi), 0);
+        return ring;
       });
       loft(mb, rings, {
         seg: this.seg(14),
@@ -730,7 +738,7 @@ class BodyBuilder {
         },
         weights: (_i, _t, p) => {
           const x = (j.y - p.y) / s;
-          const wChest = 0.42 * sm(-x / 0.055);
+          const wChest = x < 0.13 ? 0.85 * sm((Math.abs(j.x) / s - 0.012 - Math.abs(p.x) / s) / 0.07) * (1 - sm((x - 0.05) / 0.08)) : 0;
           const wFore = sm((x - (uLen / s - 0.028)) / 0.056);
           return W([
             [B.chest, wChest],
@@ -859,9 +867,9 @@ class BodyBuilder {
       // |θ| = 0, 0.5, 0.9, 1.2, 1.5, 1.9, 2.4, π
       short: [0.765, 0.745, 0.67, 0.585, 0.56, 0.5, 0.36, 0.27],
       buzz: [0.78, 0.76, 0.69, 0.6, 0.57, 0.5, 0.38, 0.3],
-      curly: [0.77, 0.75, 0.67, 0.57, 0.52, 0.42, 0.3, 0.24],
-      afro: [0.75, 0.73, 0.65, 0.53, 0.46, 0.4, 0.32, 0.28],
-      medium: [0.745, 0.725, 0.62, 0.3, 0.12, 0.08, 0.06, 0.06],
+      curly: [0.75, 0.73, 0.6, 0.4, 0.3, 0.22, 0.16, 0.12],
+      afro: [0.75, 0.73, 0.6, 0.4, 0.3, 0.24, 0.18, 0.15],
+      medium: [0.735, 0.71, 0.58, 0.12, -0.08, -0.12, -0.14, -0.16],
       long: [0.745, 0.725, 0.62, 0.15, -0.22, -0.3, -1.0, -1.25],
       tied: [0.765, 0.745, 0.66, 0.56, 0.5, 0.42, 0.34, 0.32],
       hijab: [0.71, 0.705, 0.63, -0.15, -0.55, -0.8, -0.8, -0.8],
@@ -908,7 +916,7 @@ class BodyBuilder {
       paint: (i, j) => {
         const yy = yyOf(i);
         const th = ths[j];
-        if (hasScalpHair && yy > this.hairEdge(th, style) - 0.01) return paint(Region.hair, 0.6, 0.9);
+        if (hasScalpHair && yy > this.hairEdge(th, style) + (style === 'tied' || style === 'buzz' || L.hat !== 'none' ? -0.01 : 0.055)) return paint(Region.hair, 0.6, 0.9);
         const bz = L.beard !== 'none' ? beardZone(yy, th) : 0;
         if (L.beard === 'full' && bz > 0.5) return paint(Region.beard, 0.75, 0.92);
         const shade = 1 - (L.beard === 'stubble' ? 0.14 * bz : 0) - 0.12 * gss(yy, 0.02, 0.06) * gss(Math.cos(th), 1, 0.6);
@@ -967,7 +975,7 @@ class BodyBuilder {
     style: string,
     thick: (yy: number, th: number) => number,
     pt: Paint | ((yy: number, th: number) => Paint),
-    opts: { seg: number; rows: number; hang?: number; drape?: number; lining?: boolean; bone?: number },
+    opts: { seg: number; rows: number; hang?: number; drape?: number; lining?: boolean; bone?: number; strands?: 1 | 2 },
   ): void {
     const { mb, d } = this;
     const ths = this.thetas(opts.seg);
@@ -1022,7 +1030,10 @@ class BodyBuilder {
     grid(mb, P, {
       closed: true,
       inside: () => center,
-      paint: (i, j) => (pFn ? pFn(yys[i][j], ths[j]) : (pt as Paint)),
+      paint: (i, j) => {
+        const p0 = pFn ? pFn(yys[i][j], ths[j]) : (pt as Paint);
+        return opts.strands ? { ...p0, tip: Math.min(1, (i / R) * (opts.strands === 2 && edges[j] < hang ? 3.2 : 8)) } : p0;
+      },
       weights: wFn,
     });
     if (opts.lining) {
@@ -1036,7 +1047,7 @@ class BodyBuilder {
           inward: true,
           paint: (i, j) => {
             const p0 = pFn ? pFn(yys[i][j], ths[j]) : (pt as Paint);
-            return { ...p0, shade: p0.shade * 0.55 };
+            return { ...p0, shade: p0.shade * (opts.strands ? 0.32 : 0.55), tip: opts.strands ? Math.min(1, (i / R) * 3.2) : 1 };
           },
           weights: wFn,
         });
@@ -1058,24 +1069,24 @@ class BodyBuilder {
     switch (st) {
       case 'short': {
         if (coverTop) return; // painted scalp + hat
-        this.shell('short', (yy, th) => (0.006 + 0.013 * sm((yy - 0.62) / 0.3) + 0.006 * gss(th, 0, 0.6) * sm((yy - 0.72) / 0.1)) * s, (yy) => hp(yy), { seg, rows });
+        this.shell('short', (yy, th) => (0.006 + 0.013 * sm((yy - 0.62) / 0.3) + 0.006 * gss(th, 0, 0.6) * sm((yy - 0.72) / 0.1)) * s, (yy) => hp(yy), { seg, rows, strands: 1 });
         break;
       }
       case 'curly':
-        this.shell(coverTop ? 'tied' : 'curly', (yy, th) => (0.016 + 0.014 * sm((yy - 0.55) / 0.3)) * s * (1 + 0.22 * Math.sin(th * 9) * Math.sin(yy * 23)), (yy) => hp(yy * 0.9), { seg, rows: rows + 1 });
+        this.shell(coverTop ? 'tied' : 'curly', (yy, th) => (0.016 + 0.014 * sm((yy - 0.55) / 0.3)) * s * (1 + 0.22 * Math.sin(th * 9) * Math.sin(yy * 23)) * (0.4 + 0.6 * sm((yy - this.hairEdge(th, 'curly')) / 0.16)), (yy) => ({ ...hp(yy * 0.9), rough: 0.8 }), { seg, rows: rows + 1, strands: 1 });
         break;
       case 'afro':
         if (coverTop) {
-          this.shell('curly', () => 0.02 * s, (yy) => hp(yy), { seg, rows });
+          this.shell('curly', () => 0.02 * s, (yy) => hp(yy), { seg, rows, strands: 1 });
           break;
         }
-        this.shell('afro', (yy, th) => (0.03 + 0.032 * sm((yy - 0.4) / 0.4)) * s * (1 + 0.08 * Math.sin(th * 11) * Math.sin(yy * 19)) * (1 - 0.25 * gss(th, 0, 0.5) * sm((0.75 - yy) / 0.1)), (yy) => hp(yy * 0.85), { seg, rows: rows + 1 });
+        this.shell('afro', (yy, th) => (0.03 + 0.032 * sm((yy - 0.4) / 0.4)) * s * (1 + 0.08 * Math.sin(th * 11) * Math.sin(yy * 19)) * (0.35 + 0.65 * sm((yy - this.hairEdge(th, 'afro')) / 0.25)) * (1 - 0.25 * gss(th, 0, 0.5) * sm((0.75 - yy) / 0.1)), (yy) => ({ ...hp(yy * 0.85), rough: 0.8 }), { seg, rows: rows + 1, strands: 1 });
         break;
       case 'medium':
-        this.shell('medium', (yy) => (0.01 + 0.012 * sm((yy - 0.6) / 0.3)) * s, (yy) => hp(yy), { seg, rows: rows + 2, hang: 0.5, drape: 0.012, lining: true });
+        this.shell('medium', (yy) => (coverTop ? 0.005 : 0.01 + 0.012 * sm((yy - 0.6) / 0.3)) * s, (yy) => hp(yy), { seg, rows: rows + 2, hang: 0.42, drape: -0.012, lining: true, strands: 2 });
         break;
       case 'long':
-        this.shell('long', (yy) => (0.01 + 0.012 * sm((yy - 0.6) / 0.3)) * s, (yy) => hp(yy), { seg, rows: rows + 5, hang: 0.48, drape: 0.025, lining: true });
+        this.shell('long', (yy, th) => ((coverTop ? 0.005 : 0.008 + 0.012 * sm((yy - 0.6) / 0.3)) + 0.006 * Math.sin(th * 7 + yy * 4) * sm((0.6 - yy) / 0.6)) * s * (1 - 0.35 * sm((-0.7 - yy) / 0.5)), (yy) => hp(yy), { seg, rows: rows + 5, hang: 0.48, drape: 0.006, lining: true, strands: 2 });
         break;
       case 'ponytail':
       case 'bun': {

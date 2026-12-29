@@ -8,6 +8,7 @@
  */
 
 import * as THREE from 'three';
+import { Region } from './look';
 
 /** Up to four (boneIndex, weight) pairs; normalised on write. */
 export type BoneW = ReadonlyArray<readonly [number, number]>;
@@ -20,6 +21,10 @@ export interface Paint {
   shade: number;
   rough: number;
   metal: number;
+  /** Surface detail: 0 none, 0.5 woven cloth, 1 hair strands. Derived from the region when absent. */
+  kind?: number;
+  /** 0 at the loose ends of hair … 1 in the body of it (strand tips are cut out). */
+  tip?: number;
 }
 
 export const paint = (region: number, rough = 0.85, shade = 1, metal = 0): Paint => ({ region, shade, rough, metal });
@@ -47,7 +52,7 @@ export class MeshBuilder {
     this.uv.push(u, v);
     this.region.push(pt.region);
     this.shade.push(pt.shade);
-    this.pbr.push(pt.rough, pt.metal);
+    this.pbr.push(pt.rough, pt.metal, pt.kind ?? (pt.region === Region.hair || pt.region === Region.beard ? (pt.rough > 0.9 ? 0.5 : 1) : pt.region !== Region.skin && pt.rough > 0.7 ? 0.5 : 0), pt.tip ?? 1);
     let total = 0;
     for (let i = 0; i < w.length && i < 4; i++) total += w[i][1];
     for (let i = 0; i < 4; i++) {
@@ -68,7 +73,7 @@ export class MeshBuilder {
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
-    g.setAttribute('pbr', new THREE.BufferAttribute(new Uint8Array(this.pbr.map((x) => Math.round(x * 255))), 2, true));
+    g.setAttribute('pbr', new THREE.BufferAttribute(new Uint8Array(this.pbr.map((x) => Math.round(Math.min(1, Math.max(0, x)) * 255))), 4, true));
     g.setIndex(this.count > 65535 ? new THREE.Uint32BufferAttribute(this.index, 1) : new THREE.Uint16BufferAttribute(this.index, 1));
     return g;
   }
