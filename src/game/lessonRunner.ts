@@ -51,6 +51,8 @@ export class LessonRunner {
     this.scratch = {};
     app.menus.hide();
     app.mode = 'lesson';
+    // judging gaps and bays needs the car in view
+    if (app.engine.camera.mode === 'street') app.engine.camera.setMode('chase');
     app.coach.reset();
     app.coach.liveCoaching = true;
     app.coach.showFaults = true;

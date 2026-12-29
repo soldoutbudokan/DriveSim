@@ -12,6 +12,7 @@ import { lodSteps, partReach, registerLod } from '../render/lodDraw';
 import { kitColumn, kitEligible, kitMaterial } from './kit';
 
 const M = new THREE.Matrix4();
+const NM = new THREE.Matrix3();
 const Q = new THREE.Quaternion();
 const E = new THREE.Euler();
 const V = new THREE.Vector3();
@@ -22,15 +23,46 @@ const S = new THREE.Vector3();
 // saving for 10-20% more calls.
 const CELL_SIZE = 400;
 /** Cells of the shared-material chunks: one draw each, so they can be small. */
-const KIT_CELL = 110;
+const KIT_CELL = 180;
+/**
+ * A transformed copy of `geo`: new positions and normals, everything else
+ * shared. Thousands of parts are placed at boot, and a full clone of each
+ * was a third of the loading time.
+ */
+export function placed(geo: THREE.BufferGeometry, m: THREE.Matrix4): THREE.BufferGeometry {
+  if (geo.groups.length > 1 && geo.index === null) return geo.clone().applyMatrix4(m);
+  const out = new THREE.BufferGeometry();
+  out.index = geo.index;
+  const e = m.elements;
+  for (const name in geo.attributes) {
+    const a = geo.attributes[name] as THREE.BufferAttribute;
+    if (name === 'position' && !a.normalized && a.array instanceof Float32Array && a.itemSize === 3) {
+      const src = a.array;
+      const dst = new Float32Array(src.length);
+      for (let i = 0; i < src.length; i += 3) {
+        const x = src[i];
+        const y = src[i + 1];
+        const z = src[i + 2];
+        dst[i] = e[0] * x + e[4] * y + e[8] * z + e[12];
+        dst[i + 1] = e[1] * x + e[5] * y + e[9] * z + e[13];
+        dst[i + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
+      }
+      out.setAttribute(name, new THREE.BufferAttribute(dst, 3));
+    } else if (name === 'normal') out.setAttribute(name, a.clone().applyNormalMatrix(NM.getNormalMatrix(m)));
+    else if (name === 'position' || name === 'tangent') return geo.clone().applyMatrix4(m);
+    else out.setAttribute(name, a);
+  }
+  return out;
+}
+
+
 
 export class GeoBatch {
   private lists = new Map<string, THREE.BufferGeometry[]>();
 
   add(key: string, geo: THREE.BufferGeometry, x = 0, y = 0, z = 0, ry = 0, sx = 1, sy = 1, sz = 1, rx = 0, rz = 0): void {
-    const g = geo.clone();
     M.compose(V.set(x, y, z), Q.setFromEuler(E.set(rx, ry, rz)), S.set(sx, sy, sz));
-    g.applyMatrix4(M);
+    const g = placed(geo, M);
     let arr = this.lists.get(key);
     if (!arr) {
       arr = [];
@@ -41,8 +73,7 @@ export class GeoBatch {
 
   /** Add with an explicit matrix. */
   addM(key: string, geo: THREE.BufferGeometry, m: THREE.Matrix4): void {
-    const g = geo.clone();
-    g.applyMatrix4(m);
+    const g = placed(geo, m);
     let arr = this.lists.get(key);
     if (!arr) {
       arr = [];
@@ -103,7 +134,9 @@ export class GeoBatch {
       const cells = isKit ? kit : new Map<string, Part[]>();
       for (const geo of arr) {
         if (isKit && map && (map.repeat.x !== 1 || map.repeat.y !== 1 || map.offset.x || map.offset.y)) {
-          const uv = geo.getAttribute('uv') as THREE.BufferAttribute;
+          // placed copies share their source's coordinates: take a private set first
+          const uv = (geo.getAttribute('uv') as THREE.BufferAttribute | undefined)?.clone();
+          if (uv) geo.setAttribute('uv', uv);
           if (uv) for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * map.repeat.x + map.offset.x, uv.getY(i) * map.repeat.y + map.offset.y);
         }
         geo.computeBoundingBox();

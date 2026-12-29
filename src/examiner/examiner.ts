@@ -92,6 +92,8 @@ export class Examiner {
     this.gearMoves = 0;
     app.menus.hide();
     app.mode = 'exam';
+    // judging gaps and bays needs the car in view
+    if (app.engine.camera.mode === 'street') app.engine.camera.setMode('chase');
     app.coach.reset();
     app.coach.liveCoaching = false; // examiners don't coach
     app.coach.showFaults = false; // silent grading

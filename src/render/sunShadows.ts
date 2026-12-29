@@ -82,10 +82,20 @@ export function installSunCascades(): void {
     console.warn('sunShadows: light loop anchor not found; cascades disabled');
     return;
   }
-  THREE.ShaderChunk.lights_fragment_begin = src.replace(
-    anchor,
-    `${anchor}\n\t\tdirectLight.color *= sunCascadeWeight( UNROLLED_LOOP_INDEX, - geometryPosition.z );`,
-  );
+  // Most lights add nothing to most pixels: two of the three cascades, the
+  // moon by day, the headlights when off. Skip their shadow lookups and
+  // reflection maths instead of multiplying the result by zero.
+  const dirAt = src.indexOf('NUM_DIR_LIGHTS > 0');
+  const call = 'RE_Direct( directLight, geometryPosition,';
+  const lit = 'if ( directLight.color.r + directLight.color.g + directLight.color.b > 0.0 ) ';
+  THREE.ShaderChunk.lights_fragment_begin =
+    src.slice(0, dirAt).replaceAll(call, lit + call) +
+    src
+      .slice(dirAt)
+      .replaceAll(call, lit + call)
+      .replace('DirectionalLight directionalLight;', 'DirectionalLight directionalLight;\n\tfloat sunW = 0.0;')
+      .replace(anchor, `${anchor}\n\t\tsunW = sunCascadeWeight( UNROLLED_LOOP_INDEX, - geometryPosition.z );\n\t\tdirectLight.color *= sunW;`)
+      .replace('( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap', '( sunW > 0.0 && receiveShadow ) ? getShadow( directionalShadowMap');
   {
     const chunk = THREE.ShaderChunk.shadowmap_pars_fragment;
     const from = chunk.indexOf('vec2 texelSize = vec2( 1.0 ) / shadowMapSize;');
@@ -205,6 +215,12 @@ export class SunShadows {
 
   /** Fit the shadow cameras that are due this frame; call once per frame before rendering. */
   update(camera: THREE.PerspectiveCamera, sunDir: THREE.Vector3): void {
+    // the number of casting lights is baked into every lit program, so at
+    // night the lights stay on the list and their maps are simply left alone
+    if (this.lights[0].intensity <= 0.05) {
+      this.stale = true;
+      return;
+    }
     this.frame++;
     this.view = camera;
     camera.layers.disable(SHADOW_LAYER);

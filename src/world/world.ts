@@ -223,6 +223,7 @@ export class CityWorld implements WorldBase {
         cone.t = Math.min(1, cone.t + dt * 3);
         cone.mesh.rotation.z = (cone.t * Math.PI) / 2.2;
         cone.mesh.position.y = 0.3 - cone.t * 0.18;
+        cone.sync();
       }
     }
   }

@@ -26,10 +26,20 @@ export interface CamTargetState {
 export type Glance = 'none' | 'shoulderLeft' | 'shoulderRight' | 'mirror';
 
 const GLANCE_TIME = 0.85;
+/** Lens height above the road in the street view (m): a camera mast on a car roof. */
+const STREET_EYE = 2.45;
+
+const wrapAngle = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 
 export class CameraRig {
   readonly camera: THREE.PerspectiveCamera;
-  mode: CameraMode = 'chase';
+  mode: CameraMode = 'street';
+  /** Where the cockpit toggle returns to. */
+  private outside: CameraMode = 'street';
+  /** Street view: how far the player has dragged the view round (yaw, pitch), and whether they still hold it. */
+  private panYaw = 0;
+  private panPitch = 0;
+  private panning = false;
   reducedMotion = false;
   /** Main-menu beauty shot: a slow orbit with the car framed right of centre. */
   showcase = false;
@@ -57,16 +67,39 @@ export class CameraRig {
   }
 
   cycleMode(): CameraMode {
-    this.mode = this.mode === 'chase' ? 'top' : this.mode === 'top' ? 'cockpit' : 'chase';
+    const order: CameraMode[] = ['street', 'chase', 'cockpit', 'top'];
+    this.setMode(order[(order.indexOf(this.mode) + 1) % order.length]);
     return this.mode;
   }
 
+  /** Drag to look around in the street view; the view swings back once the car drives on. */
+  enableStreetPan(el: HTMLElement): void {
+    el.addEventListener('pointerdown', (e) => {
+      if (this.mode !== 'street' || this.freeMode || this.showcase) return;
+      this.panning = true;
+      el.setPointerCapture(e.pointerId);
+    });
+    const end = (): void => {
+      this.panning = false;
+    };
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
+    el.addEventListener('pointermove', (e) => {
+      if (!this.panning) return;
+      // grab the scene, as on a map: dragging right turns the view left
+      this.panYaw = wrapAngle(this.panYaw + e.movementX * 0.0035);
+      this.panPitch = clamp(this.panPitch + e.movementY * 0.0035, -0.7, 1.2);
+    });
+  }
+
   setMode(m: CameraMode): void {
+    if (m !== this.mode) this.snapNext = true;
     this.mode = m;
+    if (m !== 'cockpit') this.outside = m;
   }
 
   toggleCockpit(): CameraMode {
-    this.mode = this.mode === 'cockpit' ? 'chase' : 'cockpit';
+    this.setMode(this.mode === 'cockpit' ? this.outside : 'cockpit');
     return this.mode;
   }
 
@@ -175,7 +208,25 @@ export class CameraRig {
     // glance progression 0..1..0
     const gPhase = this.glanceT > 0 ? Math.min(1, (GLANCE_TIME - this.glanceT) / 0.14, this.glanceT / 0.18) : 0;
 
-    if (this.mode === 'chase') {
+    if (this.mode === 'street') {
+      // The lens of a mapping car: on a roof mast, level, wide, and rigid
+      // with the car. No sway, no zoom, nothing of the car in frame.
+      this.snapNext = false;
+      if (!this.panning && t.speed > 1.5) {
+        const k = 1 - Math.exp(-dt * 1.6);
+        this.panYaw -= this.panYaw * k;
+        this.panPitch -= this.panPitch * k;
+      }
+      let yaw = this.yawSmooth + this.turnLook * 0.6 + this.panYaw;
+      const pitch = Math.atan(t.pitchSlope) - 0.035 + this.panPitch;
+      if (gPhase > 0 && this.glance !== 'mirror') yaw += (this.glance === 'shoulderLeft' ? 2.2 : -2.2) * gPhase;
+      const p = this.camera.position.set(t.x + f.x * 0.3, t.y + STREET_EYE, t.z + f.z * 0.3);
+      this.pos.copy(p);
+      this.lookAt.set(p.x + Math.sin(yaw) * Math.cos(pitch), p.y + Math.sin(pitch), p.z + Math.cos(yaw) * Math.cos(pitch));
+      this.camera.lookAt(this.lookAt);
+      this.camera.fov = 60;
+      this.camera.updateProjectionMatrix();
+    } else if (this.mode === 'chase') {
       // Sit a little high and aim well down the road, so the car sits in
       // the lower third and lanes, signals and crossings ahead stay in view.
       const dist = 6.9 + t.speed * 0.05;

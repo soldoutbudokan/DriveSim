@@ -35,7 +35,8 @@ The first drive opens a one-screen **How to drive** card (also on the main menu)
 | `Q` / `E` | Left / right turn signal (auto-cancels after the turn) |
 | `,` / `.` | **Left / right shoulder (blind-spot) check** |
 | `M` | **Mirror check** (rear-view inset) |
-| `C` / `V` | Cycle camera / cockpit view |
+| `C` / `V` | Cycle camera (street, chase, cockpit, top) / cockpit view |
+| Drag | Look around in the street view |
 | `L` · `U` · `H` · `Tab` | Headlights · wipers · horn · hazards |
 | `R` / `P` / `?` | Respawn · pause · pin/unpin the controls panel |
 
@@ -110,7 +111,7 @@ src/
                (loft.ts) + the car factory
   physics/     2D OBB/circle collision with spatial hashing
   controls/    keyboard analog emulation + gamepad mapping
-  camera/      chase / cockpit / top-down + shoulder-glance & mirror views
+  camera/      street / chase / cockpit / top-down + shoulder-glance & mirror views
   audio/       procedural engine (RPM-pitched), blinker, skid, wind, rain,
                horn, impacts, positional siren, streetcar bell, ambient city
   world/       road network graph → lanes/turns/controls, procedural roads &

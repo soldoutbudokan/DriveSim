@@ -32,6 +32,8 @@ import { Furniture, furnitureNight, type FurnitureResult } from './furniture';
 
 export interface Cone {
   mesh: THREE.Object3D;
+  /** Copy the proxy's transform to the instance that draws it. */
+  sync(): void;
   collider: CircleCollider;
   knocked: boolean;
   t: number;
@@ -428,14 +430,29 @@ export function buildProps(net: RoadNetwork, collision: CollisionWorld, seed = 2
       const off = laneOff + (1 - taper) * LANE_W.city * 0.9 - 0.2 * taper;
       const px = smp.point.x + smp.dir.z * (off + LANE_W.city / 2 - 0.4);
       const pz = smp.point.z - smp.dir.x * (off + LANE_W.city / 2 - 0.4);
-      const cone = new THREE.Mesh(coneMerged(), conePaint);
+      const cone = new THREE.Object3D();
       cone.position.set(px, 0.02, pz);
-      cone.castShadow = true;
-      group.add(cone);
       const collider: CircleCollider = { x: px, z: pz, r: 0.32, tag: 'cone', ref: i++ };
       collision.addCircle(collider);
-      cones.push({ mesh: cone, collider, knocked: false, t: 0 });
+      const at = cones.length;
+      cones.push({
+        mesh: cone,
+        collider,
+        knocked: false,
+        t: 0,
+        sync: () => {
+          cone.updateMatrix();
+          drawn.setMatrixAt(at, cone.matrix);
+          drawn.instanceMatrix.needsUpdate = true;
+        },
+      });
     }
+    const drawn = new THREE.InstancedMesh(coneMerged(), conePaint, cones.length);
+    drawn.name = 'cones';
+    drawn.castShadow = true;
+    for (const c of cones) c.sync();
+    drawn.computeBoundingSphere();
+    group.add(drawn);
     const smpMid = polylineAt(kg5.center, (s0 + s1) / 2);
     const heading = Math.atan2(smpMid.dir.x, smpMid.dir.z);
     const at = (s: number, lat: number): [number, number] => {

@@ -56,7 +56,7 @@ const shapeCache = new Map<string, PersonShape>();
 /** LOD switch distances (m) and the distance past which figures stop casting shadows. */
 const LOD1_DIST = 24;
 const LOD2_DIST = 58;
-const SHADOW_DIST = 70;
+const SHADOW_DIST = 34;
 /**
  * Distinct pedestrian outfit cuts built per session. Each new cut costs
  * ~50 ms of lofting; past the cap a new pedestrian reuses a built cut with

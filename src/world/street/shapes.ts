@@ -8,7 +8,7 @@
 
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import type { GeoBatch } from '../batch';
+import { placed, type GeoBatch } from '../batch';
 
 const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
@@ -22,18 +22,14 @@ export class Parts {
 
   /** Add `geo` (cloned) under material `key` with a local transform. */
   add(key: string, geo: THREE.BufferGeometry, x = 0, y = 0, z = 0, ry = 0, rx = 0, rz = 0, sx = 1, sy = 1, sz = 1): this {
-    const g = geo.clone();
     _m.compose(_v.set(x, y, z), _q.setFromEuler(_e.set(rx, ry, rz, 'YXZ')), _s.set(sx, sy, sz));
-    g.applyMatrix4(_m);
-    this.list.push([key, g]);
+    this.list.push([key, placed(geo, _m)]);
     return this;
   }
 
   /** Add with an explicit local matrix. */
   addM(key: string, geo: THREE.BufferGeometry, m: THREE.Matrix4): this {
-    const g = geo.clone();
-    g.applyMatrix4(m);
-    this.list.push([key, g]);
+    this.list.push([key, placed(geo, m)]);
     return this;
   }
 
@@ -41,9 +37,7 @@ export class Parts {
   addParts(p: Parts, x = 0, y = 0, z = 0, ry = 0): this {
     _m.compose(_v.set(x, y, z), _q.setFromEuler(_e.set(0, ry, 0)), _s.set(1, 1, 1));
     for (const [k, g] of p.list) {
-      const gg = g.clone();
-      gg.applyMatrix4(_m);
-      this.list.push([k, gg]);
+      this.list.push([k, placed(g, _m)]);
     }
     return this;
   }

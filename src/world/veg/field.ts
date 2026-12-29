@@ -16,7 +16,7 @@ import { LOD_KEEP, type TreeGeometry } from './treeMesh';
 import { LOD_BANDS, speciesMaterials, vegUniforms } from './foliage';
 import type { SpeciesId } from './species';
 import { variantPool } from './variant';
-import { FAR_CASCADE, NEAR_CASCADES, SHADOW_LAYER } from '../../render/sunShadows';
+import { SHADOW_LAYER } from '../../render/sunShadows';
 
 export interface TreeInstance {
   x: number;
@@ -48,8 +48,8 @@ interface VariantSlot {
   /** Null until the worker delivers it. */
   geo: TreeGeometry | null;
   lods: LodMeshes[];
-  /** Shadow-only copies: near trees (LOD1 shape) and the far cascade's (LOD3). */
-  shadow: LodMeshes[];
+  /** Shadow-only copies, one per entry of SHADOWS (undefined where the family's first seed holds it). */
+  shadow: Array<LodMeshes | undefined>;
   items: TreeInstance[];
   matrices: Float32Array;
   params: Float32Array;
@@ -70,9 +70,15 @@ function shallow(g: THREE.BufferGeometry): THREE.BufferGeometry {
   return o;
 }
 
-/** Trees nearer than this throw shadows into the near cascades; nearer than SHADOW_FAR into the far one. */
-const SHADOW_NEAR = 112;
-const SHADOW_FAR = 420;
+/**
+ * What each shadow cascade draws: a tree's own crown where its shadow is seen
+ * up close; further out, seeds of a species and size share one shape.
+ */
+const SHADOWS = [
+  { mask: 0b001, lod: 1, from: 0, to: 58, own: true },
+  { mask: 0b010, lod: 2, from: 0, to: 118, own: false },
+  { mask: 0b100, lod: 3, from: 40, to: 420, own: false },
+];
 
 const M = new THREE.Matrix4();
 const Q = new THREE.Quaternion();
@@ -218,17 +224,18 @@ export class TreeField extends THREE.LOD {
       slot.lods.push(this.instanced(geo, lod, cap, mats));
     }
     if (!this.castShadows) return;
-    for (const [lod, mask] of [[1, NEAR_CASCADES], [last, FAR_CASCADE]] as const) {
-      if (lod === last && !slot.lods[last]) break; // shared, like the level itself
-      const l = this.instanced(geo, lod, lod === last ? this.familySize(slot) : n, mats);
+    slot.shadow = SHADOWS.map(({ mask, lod, own }) => {
+      if (!own && !slot.lods[last]) return undefined; // shared, like the last level itself
+      const l = this.instanced(geo, lod, own ? n : this.familySize(slot), mats);
       for (const m of [l.bark, l.leaves]) {
-        m.castShadow = true;
+        // trunks are lost in the far cascade's texels
+        m.castShadow = m === l.leaves || lod < last;
         m.layers.set(SHADOW_LAYER);
         m.userData.cascades = mask;
         m.userData.unbounded = true;
       }
-      slot.shadow.push(l);
-    }
+      return l;
+    });
   }
 
   private familySize(slot: VariantSlot): number {
@@ -323,7 +330,7 @@ export class TreeField extends THREE.LOD {
     };
     for (const slot of this.slots.values()) {
       slot.lods.forEach(begin);
-      slot.shadow.forEach(begin);
+      for (const l of slot.shadow) if (l) begin(l);
     }
     const put = (l: LodMeshes, slot: VariantSlot, i: number, front: boolean): void => {
       const u = l.bark.userData;
@@ -351,9 +358,11 @@ export class TreeField extends THREE.LOD {
           if (lod < this.minLod) lod = this.minLod;
           const l = lod === last ? farOwner.lods[last] : slot.lods[lod];
           if (l) put(l, slot, i, front);
-          if (slot.shadow.length) {
-            if (d < SHADOW_NEAR) put(slot.shadow[0], slot, i, front);
-            if (d > 40 && d < SHADOW_FAR && farOwner.shadow[1]) put(farOwner.shadow[1], slot, i, front);
+          for (let k = 0; k < SHADOWS.length; k++) {
+            const w = SHADOWS[k];
+            if (d < w.from || d > w.to) continue;
+            const c = (w.own ? slot : farOwner).shadow[k];
+            if (c) put(c, slot, i, front);
           }
         }
       }
