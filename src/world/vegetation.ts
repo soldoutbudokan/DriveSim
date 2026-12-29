@@ -211,9 +211,14 @@ export interface GroundOpts {
  */
 export function buildGround(group: THREE.Group, opts: GroundOpts = {}): THREE.MeshStandardMaterial {
   const mat = lawnMaterial({ mode: opts.mode, wear: opts.wear });
+  // everything else in the district sits on top of this plane: bias it back so
+  // depth interpolation across its big triangles can never win over a road
+  mat.polygonOffset = true;
+  mat.polygonOffsetFactor = 1;
+  mat.polygonOffsetUnits = 2500;
   const W = 2600;
   const D = 2300;
-  const geo = new THREE.PlaneGeometry(W, D, 65, 58);
+  const geo = new THREE.PlaneGeometry(W, D, 130, 115);
   const uv = geo.getAttribute('uv') as THREE.BufferAttribute;
   for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * W, uv.getY(i) * D);
   const plane = new THREE.Mesh(geo, mat);

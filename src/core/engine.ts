@@ -11,6 +11,7 @@ import { clamp, clamp01, damp, headingForward, type V2 } from './math';
 import { AutoQuality, TIERS, renderPixelRatio, type Tier } from './quality';
 import { cityUniforms } from '../world/city/cityMaterial';
 import { Cockpit, DRIVER_EYE } from '../vehicle/cockpit';
+import { TreeField } from '../world/veg/field';
 import { WetMirror } from '../render/wetMirror';
 import { fogUniforms } from '../render/atmoFog';
 import { SunShadows } from '../render/sunShadows';
@@ -202,6 +203,7 @@ export class Engine {
     this.syncAtmosphere();
 
     this.weather = new WeatherSystem(this.scene);
+    TreeField.viewer = this.camera.camera;
     this.setQuality(initialTier);
 
     window.addEventListener('resize', () => this.onResize());

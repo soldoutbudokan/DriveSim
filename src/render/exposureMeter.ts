@@ -63,7 +63,7 @@ export class ExposureMeter {
   private readonly lum = new THREE.WebGLRenderTarget(32, 32, { type: THREE.HalfFloatType, depthBuffer: false, magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter });
   private readonly state: THREE.WebGLRenderTarget[];
   private which = 0;
-  private fresh = true;
+  private fresh = 3;
   private readonly reduce: THREE.ShaderMaterial;
   private readonly adapt: THREE.ShaderMaterial;
   private readonly quad: FullScreenQuad;
@@ -91,7 +91,8 @@ export class ExposureMeter {
 
   /** Jump to the right exposure on the next frame (after a teleport). */
   reset(): void {
-    this.fresh = true;
+    // snap for a few frames: the first may still measure the previous scene
+    this.fresh = 3;
   }
 
   /** Highest gain the meter may apply: lower at night, so night stays night. */
@@ -108,7 +109,7 @@ export class ExposureMeter {
     const next = this.state[1 - this.which];
     this.adapt.uniforms.tPrev.value = prev.texture;
     this.adapt.uniforms.uBlend.value = this.fresh ? 1 : 1 - Math.exp(-dt * 1.6);
-    this.fresh = false;
+    if (this.fresh > 0) this.fresh--;
     this.quad.material = this.adapt;
     renderer.setRenderTarget(next);
     this.quad.render(renderer);

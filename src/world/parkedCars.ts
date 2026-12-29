@@ -149,6 +149,7 @@ export class ParkedCars {
     const plate = plateMaterial(rng);
     const far = silhouetteMaterial();
     const shadowMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.62, depthWrite: false, alphaMap: footprintTexture(), polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    const shadowOnly = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
     const flat = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
     for (const [d, cars] of byKind) {
       if (!cars.length) continue;
@@ -159,8 +160,10 @@ export class ParkedCars {
       const near = this.detailed(d, 'lod0');
       const mid = this.detailed(d, 'lod1');
       const build = (g: ReturnType<ParkedCars['detailed']>, withPlate: boolean): Array<[THREE.BufferGeometry, THREE.Material, boolean]> => [
-        [g.paint, paint, true],
-        [g.detail, detailMaterial(), true],
+        [g.paint, paint, false],
+        [g.detail, detailMaterial(), false],
+        // the ~400-triangle silhouette casts the shadow for the detailed body
+        [silhouette(d), shadowOnly, true],
         [g.lamp, lamp, false],
         ...(withPlate ? ([[g.plate, plate, false]] as Array<[THREE.BufferGeometry, THREE.Material, boolean]>) : []),
         [g.glass, glassMaterial(), false],
@@ -213,10 +216,10 @@ export class ParkedCars {
       m.instanceMatrix = matrix;
       if (mat.name.startsWith('paint') || mat === far) m.instanceColor = color;
       m.castShadow = cast;
-      m.receiveShadow = !mat.transparent;
+      m.receiveShadow = !mat.transparent && mat.colorWrite;
       m.frustumCulled = false;
       if (mat === glassMaterial()) m.renderOrder = 2;
-      if (mat instanceof THREE.MeshBasicMaterial) m.renderOrder = 1;
+      if (mat instanceof THREE.MeshBasicMaterial && mat.colorWrite) m.renderOrder = 1;
       this.group.add(m);
       return m;
     });

@@ -47,7 +47,8 @@ export function setVegetationWind(angle: number, strength: number): void {
 /** LOD morph band [start, end] (m) for each LOD's leaves. */
 export const LOD_BANDS: Array<[number, number]> = [
   [26, 42],
-  [92, 125],
+  [80, 108],
+  [190, 240],
   [100000, 100001],
 ];
 

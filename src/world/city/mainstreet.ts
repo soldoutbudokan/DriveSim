@@ -119,7 +119,7 @@ function makeSpec(fo: FrontageOpts, w: number, rng: () => number, prev: VicOpts 
     wallSurf: painted ? Surf.BrickPainted : Surf.Brick,
     wall,
     backBrick: base,
-    peel: painted && rng() < 0.4 ? 60 + rng() * 120 : 0,
+    peel: painted && rng() < 0.3 ? 40 + rng() * 45 : 0,
     trim,
     trimSurf: painted ? Surf.BrickPainted : trimSurf,
     head,

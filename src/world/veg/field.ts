@@ -91,6 +91,12 @@ interface PendingTree {
   inst: TreeInstance;
 }
 
+/** Whether a disc of ~26 m at distance d and forward distance f touches the view sector. */
+function inSector(f: number, d: number, cosHalf: number, half: number): boolean {
+  if (f >= d * cosHalf) return true;
+  return Math.acos(Math.max(-1, Math.min(1, f / d))) - half < Math.asin(Math.min(1, 26 / d));
+}
+
 export class TreeField extends THREE.LOD {
   private slots = new Map<string, VariantSlot>();
   private pending: PendingTree[] = [];
@@ -104,6 +110,9 @@ export class TreeField extends THREE.LOD {
   private primed = false;
   /** Variants with a tree this close to the first camera are built synchronously then. */
   static readonly NEAR_SYNC = 140;
+  /** The camera whose view the instance order is sorted for. */
+  static viewer: THREE.Camera | null = null;
+  private lastYaw = 1e9;
   /** Resolves once every variant's meshes exist. */
   ready: Promise<void> = Promise.resolve();
   /** Re-select LODs after the camera moves this far (m). */
@@ -194,7 +203,7 @@ export class TreeField extends THREE.LOD {
     slot.geo = geo;
     const mats = speciesMaterials(slot.species, LOD_KEEP);
     const n = slot.items.length;
-    for (let lod = 0; lod < 3; lod++) {
+    for (let lod = 0; lod < LOD_KEEP.length; lod++) {
       const lg = geo.lods[lod];
       const barkG = shallow(lg.bark);
       const leafG = shallow(lg.leaves);
@@ -215,6 +224,15 @@ export class TreeField extends THREE.LOD {
         m.visible = false;
         m.castShadow = this.castShadows && lod < 2;
         m.receiveShadow = true;
+        // the player's camera draws only the trees in front of it; shadow maps,
+        // mirrors and reflection captures still get every one
+        m.onBeforeRender = (_r, _s, cam) => {
+          if (cam === TreeField.viewer) m.count = m.userData.front as number;
+        };
+        m.onAfterRender = () => {
+          m.count = m.userData.all as number;
+        };
+        m.userData.front = m.userData.all = 0;
         this.add(m);
       }
       slot.lods.push({ bark, leaves, barkTree, leafTree });
@@ -231,10 +249,21 @@ export class TreeField extends THREE.LOD {
       this.primed = true;
       this.forceNear(cp.x, cp.z, TreeField.NEAR_SYNC);
     }
-    if (!this.dirty && Math.hypot(cp.x - this.last.x, cp.z - this.last.y) < TreeField.STEP) return;
+    const main = camera === TreeField.viewer;
+    const e = camera.matrixWorld.elements;
+    const yaw = main ? Math.atan2(-e[8], -e[10]) : this.lastYaw;
+    let turn = Math.abs(yaw - this.lastYaw) % (Math.PI * 2);
+    if (turn > Math.PI) turn = Math.PI * 2 - turn;
+    const moved = Math.hypot(cp.x - this.last.x, cp.z - this.last.y) >= TreeField.STEP;
+    if (!this.dirty && !moved && turn < 0.14) return;
     this.dirty = false;
     this.last.set(cp.x, cp.z);
-    this.select(cp.x, cp.z);
+    this.lastYaw = yaw;
+    const cam = camera as THREE.PerspectiveCamera;
+    const half = main && cam.isPerspectiveCamera ? Math.atan(Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * cam.aspect) : Math.PI;
+    // looking up or down widens the ground sector seen; past 35 degrees take everything
+    const steep = Math.abs(e[9]) > 0.57;
+    this.select(cp.x, cp.z, yaw, steep ? Math.PI : half + 0.14);
   }
 
   /** Build (on this thread) every still-missing variant with a tree within r of (x, z). */
@@ -248,30 +277,46 @@ export class TreeField extends THREE.LOD {
   }
 
   /** Force LOD selection around a point (e.g. right after a teleport). */
-  select(cx: number, cz: number): void {
+  select(cx: number, cz: number, yaw = 0, half = Math.PI): void {
     const d0 = LOD_BANDS[0][1] + TreeField.STEP * 1.3;
     const d1 = LOD_BANDS[1][1] + TreeField.STEP * 1.3;
+    const d2 = LOD_BANDS[2][1] + TreeField.STEP * 1.3;
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    const cosHalf = Math.cos(Math.min(half, Math.PI));
     for (const slot of this.slots.values()) {
       if (!slot.lods.length) continue;
-      const counts = [0, 0, 0];
+      const counts = LOD_KEEP.map(() => 0);
+      const fronts = LOD_KEEP.map(() => 0);
       // two passes would allocate; write straight into each LOD's arrays
       const mats = slot.lods.map((l) => [l.bark.instanceMatrix.array as Float32Array, l.leaves.instanceMatrix.array as Float32Array]);
       const prm = slot.lods.map((l) => [l.barkTree.array as Float32Array, l.leafTree.array as Float32Array]);
-      for (let i = 0; i < slot.items.length; i++) {
-        const t = slot.items[i];
-        const d = Math.hypot(t.x - cx, t.z - cz);
-        let lod = d < d0 ? 0 : d < d1 ? 1 : 2;
-        if (lod < this.minLod) lod = this.minLod;
-        const k = counts[lod]++;
-        for (let j = 0; j < 2; j++) {
-          mats[lod][j].set(slot.matrices.subarray(i * 16, i * 16 + 16), k * 16);
-          prm[lod][j].set(slot.params.subarray(i * 4, i * 4 + 4), k * 4);
+      // trees in view first, then the rest
+      for (let pass = 0; pass < 2; pass++) {
+        for (let i = 0; i < slot.items.length; i++) {
+          const t = slot.items[i];
+          const dx = t.x - cx;
+          const dz = t.z - cz;
+          const d = Math.hypot(dx, dz);
+          // crowns and their drift up to the next re-sort: 26 m of slack
+          const front = d < 34 || half >= Math.PI || inSector(dx * fx + dz * fz, d, cosHalf, half);
+          if (front !== (pass === 0)) continue;
+          let lod = d < d0 ? 0 : d < d1 ? 1 : d < d2 ? 2 : 3;
+          if (lod < this.minLod) lod = this.minLod;
+          const k = counts[lod]++;
+          if (front) fronts[lod]++;
+          for (let j = 0; j < 2; j++) {
+            mats[lod][j].set(slot.matrices.subarray(i * 16, i * 16 + 16), k * 16);
+            prm[lod][j].set(slot.params.subarray(i * 4, i * 4 + 4), k * 4);
+          }
         }
       }
       slot.lods.forEach((l, lod) => {
         const c = counts[lod];
         for (const m of [l.bark, l.leaves]) {
           m.count = c;
+          m.userData.all = c;
+          m.userData.front = fronts[lod];
           m.visible = c > 0;
           m.instanceMatrix.needsUpdate = true;
         }
@@ -283,13 +328,13 @@ export class TreeField extends THREE.LOD {
 
   /** Tree count, variants, and triangles drawn per LOD at the last selection. */
   stats(): { trees: number; variants: number; tris: number; perLod: number[] } {
-    const perLod = [0, 0, 0];
+    const perLod = LOD_KEEP.map(() => 0);
     let trees = 0;
     for (const slot of this.slots.values()) {
       trees += slot.items.length;
       const geo = slot.geo;
       if (geo) slot.lods.forEach((l, lod) => (perLod[lod] += l.leaves.count * geo.lods[lod].tris));
     }
-    return { trees, variants: this.slots.size, tris: perLod[0] + perLod[1] + perLod[2], perLod };
+    return { trees, variants: this.slots.size, tris: perLod.reduce((a, b) => a + b, 0), perLod };
   }
 }

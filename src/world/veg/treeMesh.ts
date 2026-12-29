@@ -27,7 +27,7 @@ import { cellUV } from './leafAtlas';
 import { SPECIES } from './species';
 
 /** Fraction of cards kept at each LOD. */
-export const LOD_KEEP = [1, 0.34, 0.1] as const;
+export const LOD_KEEP = [1, 0.34, 0.1, 0.034] as const;
 
 /** Bark texture tile (m): width around the trunk, height along it. */
 export const BARK_TILE: [number, number] = [0.55, 1.1];
@@ -262,7 +262,7 @@ function leafGeometry(sk: Skeleton, lod: number, seed: number): THREE.BufferGeom
   for (const { cd: card } of order) {
     const size = card.size * grow;
     c.copy(card.base).addScaledVector(card.up, card.size * 0.5);
-    if (lod === 2) c.lerp(cc, 0.1);
+    if (lod >= 2) c.lerp(cc, lod === 2 ? 0.1 : 0.2);
     nS.set((c.x - cc.x) / (cr.x * cr.x), (c.y - cc.y) / (cr.y * cr.y), (c.z - cc.z) / (cr.z * cr.z)).normalize();
     nB.copy(card.normal).multiplyScalar(1 - bend).addScaledVector(nS, bend).normalize();
     right.copy(card.up).cross(card.normal).normalize();
@@ -295,13 +295,15 @@ export function buildTreeGeometry(sk: Skeleton, seed: number): TreeGeometry {
   const rr = mulberry32(seed + 5);
   const roots = 4 + Math.floor(rr() * 3);
   const rootPhase = rr() * 6.28;
-  for (let lod = 0; lod < 3; lod++) {
+  for (let lod = 0; lod < LOD_KEEP.length; lod++) {
+    const woodLod = Math.min(lod, 2);
     const bark = new Builder();
     sk.branches.forEach((b, bi) => {
-      if (!includeBranch(lod, b, def.showTwigs)) return;
+      if (!includeBranch(woodLod, b, def.showTwigs)) return;
+      if (lod === 3 && b.level > 1) return;
       tube(bark, b, sk.branchAO[bi], sk.height, {
-        radial: radialFor(lod, b),
-        stride: strideFor(lod, b),
+        radial: radialFor(woodLod, b),
+        stride: strideFor(woodLod, b),
         flare: b.level === 0 && lod < 2 ? def.flare : 0,
         roots,
         rootPhase,

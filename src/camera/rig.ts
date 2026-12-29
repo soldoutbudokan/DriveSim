@@ -126,6 +126,12 @@ export class CameraRig {
   update(dt: number, t: CamTargetState): void {
     this.glanceT = Math.max(0, this.glanceT - dt);
     this.shake = Math.max(0, this.shake - dt * 1.4);
+    // depth precision is spent close to the lens: only the driver's seat needs a 10 cm near plane
+    const near = this.mode === 'cockpit' ? 0.1 : 0.35;
+    if (this.camera.near !== near) {
+      this.camera.near = near;
+      this.camera.updateProjectionMatrix();
+    }
 
     if (this.freeMode) {
       const cx = t.x + Math.sin(this.freeYaw) * Math.cos(this.freePitch) * this.freeDist;
