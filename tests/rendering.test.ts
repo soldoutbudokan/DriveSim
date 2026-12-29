@@ -1,14 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
-import type { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { Engine } from '../src/core/engine';
+import { SunShadows } from '../src/render/sunShadows';
+import type { PostStack } from '../src/render/postStack';
 import { SkyDome } from '../src/weather/skyDome';
 import { SkySystem } from '../src/weather/sky';
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe('graphics resource lifecycle', () => {
-  it('resizes both bloom buffers with DPR and frees them when switching to low', () => {
+  it('sizes the HDR post targets with DPR and frees them when switching to low', () => {
     vi.stubGlobal('window', { innerWidth: 1920, innerHeight: 1080 });
     vi.stubGlobal('devicePixelRatio', 2);
     let ratio = 1;
@@ -21,30 +22,28 @@ describe('graphics resource lifecycle', () => {
     };
     const engine = Object.assign(Object.create(Engine.prototype), {
       renderer, sun: new THREE.DirectionalLight(), weather: {}, scene: new THREE.Scene(),
-      camera: { camera: new THREE.PerspectiveCamera() }, composer: null, bloomPass: null,
+      shadows: new SunShadows([0, 1, 2].map(() => new THREE.DirectionalLight())),
+      camera: { camera: new THREE.PerspectiveCamera() }, post: null,
     }) as Engine;
-    const internal = engine as unknown as { composer: EffectComposer | null; onResize(): void };
+    const internal = engine as unknown as { post: PostStack | null; onResize(): void };
     engine.setQuality('high');
-    const composer = internal.composer!;
-    expect(composer.renderTarget1.width).toBeCloseTo(1920 * ratio);
-    expect(composer.renderTarget2.height).toBeCloseTo(1080 * ratio);
-    expect(composer.renderTarget1.samples).toBe(4);
+    const post = internal.post!;
+    expect(post.sceneRT.width).toBeCloseTo(1920 * ratio, 0);
+    expect(post.sceneRT.height).toBeCloseTo(1080 * ratio, 0);
+    expect(post.sceneRT.samples).toBe(4);
     vi.stubGlobal('window', { innerWidth: 3840, innerHeight: 2160 });
     internal.onResize();
-    expect(composer.renderTarget1.width).toBeCloseTo(3840 * ratio);
-    expect(composer.renderTarget2.height).toBeCloseTo(2160 * ratio);
+    expect(post.sceneRT.width).toBeCloseTo(3840 * ratio, 0);
+    expect(post.sceneRT.height).toBeCloseTo(2160 * ratio, 0);
     const disposed = vi.fn();
-    composer.renderTarget1.addEventListener('dispose', disposed);
-    composer.renderTarget2.addEventListener('dispose', disposed);
-    const bloomDisposed = vi.spyOn(composer.passes[1], 'dispose');
+    post.sceneRT.addEventListener('dispose', disposed);
     engine.setQuality('low');
-    expect(internal.composer).toBeNull();
-    expect(disposed).toHaveBeenCalledTimes(2);
-    expect(bloomDisposed).toHaveBeenCalledOnce();
+    expect(internal.post).toBeNull();
+    expect(disposed).toHaveBeenCalledOnce();
     expect(renderer.shadowMap.enabled).toBe(false);
     expect(ratio).toBeCloseTo(1 / 3);
     engine.setQuality('high');
-    expect(internal.composer).not.toBe(composer);
+    expect(internal.post).not.toBe(post);
     engine.setQuality('low');
   });
 
@@ -55,7 +54,7 @@ describe('graphics resource lifecycle', () => {
     const disposed = vi.fn();
     oldTarget.addEventListener('dispose', disposed);
     const fromScene = vi.fn().mockReturnValue(nextTarget);
-    Object.assign(dome, { envTarget: oldTarget, pmrem: { fromScene } });
+    Object.assign(dome, { envTarget: oldTarget, pmrem: { fromScene }, lut: { update: vi.fn() }, clouds: { ensure: vi.fn() }, cloudPano: { set: vi.fn(), update: vi.fn() } });
     const renderer = {} as THREE.WebGLRenderer;
     const sky = new SkySystem();
     expect(dome.refreshEnvironment(renderer, sky, true)).toBe(nextTarget.texture);
@@ -76,7 +75,8 @@ describe('shadow map toggling', () => {
     scene.add(new THREE.Mesh(new THREE.BoxGeometry(), mat));
     const engine = Object.assign(Object.create(Engine.prototype), {
       renderer, sun: new THREE.DirectionalLight(), weather: {}, scene,
-      camera: { camera: new THREE.PerspectiveCamera() }, composer: null, bloomPass: null,
+      shadows: new SunShadows([0, 1, 2].map(() => new THREE.DirectionalLight())),
+      camera: { camera: new THREE.PerspectiveCamera() }, post: null,
     }) as Engine;
     const v0 = mat.version;
     engine.setQuality('medium'); // shadows stay on

@@ -19,6 +19,8 @@ export interface CamTargetState {
   pitchSlope: number;
   /** Yaw rate (rad/s, +left) — the chase camera looks into turns. */
   yawRate?: number;
+  /** World position of the driver's eye (cockpit view), rigid with the car body. */
+  eye?: THREE.Vector3;
 }
 
 export type Glance = 'none' | 'shoulderLeft' | 'shoulderRight' | 'mirror';
@@ -50,7 +52,7 @@ export class CameraRig {
   private viewOffset = false;
 
   constructor(aspect: number) {
-    this.camera = new THREE.PerspectiveCamera(62, aspect, 0.1, 2400);
+    this.camera = new THREE.PerspectiveCamera(62, aspect, 0.1, 6000);
     this.camera.position.copy(this.pos);
   }
 
@@ -73,6 +75,10 @@ export class CameraRig {
     this.glance = g;
     this.glanceT = GLANCE_TIME;
     return GLANCE_TIME;
+  }
+
+  get orbiting(): boolean {
+    return this.freeMode;
   }
 
   get glanceActive(): Glance {
@@ -120,6 +126,12 @@ export class CameraRig {
   update(dt: number, t: CamTargetState): void {
     this.glanceT = Math.max(0, this.glanceT - dt);
     this.shake = Math.max(0, this.shake - dt * 1.4);
+    // depth precision is spent close to the lens: only the driver's seat needs a 10 cm near plane
+    const near = this.mode === 'cockpit' ? 0.1 : 0.35;
+    if (this.camera.near !== near) {
+      this.camera.near = near;
+      this.camera.updateProjectionMatrix();
+    }
 
     if (this.freeMode) {
       const cx = t.x + Math.sin(this.freeYaw) * Math.cos(this.freePitch) * this.freeDist;
@@ -215,14 +227,11 @@ export class CameraRig {
       this.camera.updateProjectionMatrix();
     } else if (this.mode === 'cockpit') {
       // driver eye: left seat (Ontario), slightly behind windshield
-      const eye = new THREE.Vector3(
-        t.x + l.x * 0.37 + f.x * 0.3,
-        t.y + 1.16,
-        t.z + l.z * 0.37 + f.z * 0.3,
-      );
+      const eye = t.eye ?? new THREE.Vector3(t.x + l.x * 0.37 - f.x * 0.1, t.y + 1.175, t.z + l.z * 0.37 - f.z * 0.1);
       this.camera.position.copy(eye);
-      let yaw = t.heading;
-      let pitch = -Math.atan(t.pitchSlope) * 0.7;
+      // eyes lead the car into a turn; resting gaze a few degrees below the horizon
+      let yaw = t.heading + this.turnLook * 0.9;
+      let pitch = Math.atan(t.pitchSlope) - 0.055;
       if (gPhase > 0) {
         if (this.glance === 'shoulderLeft') yaw += 2.4 * gPhase;
         else if (this.glance === 'shoulderRight') yaw -= 2.4 * gPhase;
@@ -237,7 +246,7 @@ export class CameraRig {
         eye.z + Math.cos(yaw) * Math.cos(pitch),
       );
       this.camera.lookAt(look);
-      this.camera.fov = 68;
+      this.camera.fov = 58;
       this.camera.updateProjectionMatrix();
     } else {
       // top-down, north-up

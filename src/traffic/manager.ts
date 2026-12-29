@@ -48,14 +48,38 @@ interface OccEntry {
   u: RoadUser;
 }
 
+// Downtown GTA traffic mix (research notes): ~45 % compact crossovers/SUVs,
+// ~25 % sedans/hatches (incl. Beck taxis), 8 % minivans, 7 % pickups,
+// 8 % vans and cube vans
 const AI_KINDS: Array<{ kind: CarKind; w: number }> = [
-  { kind: 'sedan', w: 5 },
-  { kind: 'hatch', w: 3 },
-  { kind: 'suv', w: 3 },
-  { kind: 'taxi', w: 1 },
-  { kind: 'truck', w: 0.8 },
+  { kind: 'crossover', w: 20 },
+  { kind: 'suv', w: 28 },
+  { kind: 'sedan', w: 15 },
+  { kind: 'hatch', w: 7 },
+  { kind: 'taxi', w: 3 },
+  { kind: 'minivan', w: 8 },
+  { kind: 'pickup', w: 7 },
+  { kind: 'van', w: 6 },
+  { kind: 'truck', w: 2 },
 ];
-const AI_COLORS = [0x8a8d93, 0x33424f, 0x6d2e2a, 0x2e4d3a, 0xcfd2d6, 0x1d1f24, 0x596273, 0x7a5a3a, 0xa8552e, 0x46586a];
+// Paint colours weighted like the GTA fleet: ~26 % white, 22 % black,
+// 19 % grey, 12 % silver (≈ 79 % achromatic), 9 % blue, 6 % red, 6 % other
+const AI_COLORS: number[] = (
+  [
+    [0xeceeef, 10], // solid white
+    [0xe6e4dc, 3], // pearl white
+    [0x141518, 7], // solid black
+    [0x1b1d21, 4], // black metallic
+    [0x4a4d52, 5], // gunmetal
+    [0x858a8c, 5], // cement / Nardo-style grey
+    [0xb6b9bd, 6], // silver
+    [0x1e3354, 2], // navy
+    [0x2f5d8c, 2], // mid blue metallic
+    [0x8e1420, 3], // deep candy red
+    [0x2f3e35, 2], // dark green
+    [0x5a4636, 1], // bronze
+  ] as Array<[number, number]>
+).flatMap(([c, n]) => Array<number>(n).fill(c));
 
 export class TrafficManager implements TrafficContext {
   readonly group = new THREE.Group();
@@ -66,7 +90,9 @@ export class TrafficManager implements TrafficContext {
   lod: 'full' | 'far' = 'full';
   /** Target car population scale (settings). */
   density = 1;
-  baseCars = 26;
+  baseCars = 36;
+  /** The first fill may spawn anywhere; later cars arrive out of sight. */
+  private populated = false;
 
   cars: TrafficCar[] = [];
   private visuals = new Map<string, CarVisual>();
@@ -128,7 +154,10 @@ export class TrafficManager implements TrafficContext {
       const s = 12 + Math.random() * (lane.len - 26);
       const smp = polylineAt(lane.poly, s);
       const dp = Math.hypot(smp.point.x - px, smp.point.z - pz);
-      if (dp < 60 || dp > 460) continue;
+      if (dp < 60 || dp > 340) continue;
+      // never materialise in front of the driver
+      const ahead = ((smp.point.x - px) * Math.sin(this.playerUser.heading) + (smp.point.z - pz) * Math.cos(this.playerUser.heading)) / dp;
+      if (ahead > 0.6 && dp < 190 && this.populated) continue;
       const list = this.occ.get(lane.id) ?? [];
       if (list.some((e) => Math.abs(e.s - s) < 18)) continue;
       if (lane.closed && s > lane.closed[0] - 30 && s < lane.closed[1]) continue;
@@ -156,7 +185,7 @@ export class TrafficManager implements TrafficContext {
     for (let i = this.cars.length - 1; i >= 0; i--) {
       const c = this.cars[i];
       const d = Math.hypot(c.user.x - px, c.user.z - pz);
-      if (d > 520 || (this.cars.length > target && d > 420)) {
+      if (d > 400 || (this.cars.length > target && d > 250)) {
         const vis = this.visuals.get(c.user.id);
         if (vis) {
           this.group.remove(vis.root);
@@ -167,6 +196,7 @@ export class TrafficManager implements TrafficContext {
     }
     let budget = 2;
     while (this.cars.length < target && budget-- > 0) this.spawnCar(px, pz);
+    if (this.cars.length >= target) this.populated = true;
   }
 
   /* ---------------- occupancy ---------------- */

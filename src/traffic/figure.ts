@@ -1,146 +1,204 @@
 /**
- * Articulated human figure shared by pedestrians and cyclists: torso, head
- * with hair or a hat, upper/lower arms and legs pivoting at shoulders and
- * hips, optional backpack. A walk cycle swings the limbs; a pedal cycle
- * drives the legs from a crank angle.
+ * Human figure shared by pedestrians and cyclists.
+ *
+ * Each figure is ONE skinned mesh (one draw call, plus a cheaper LOD mesh on
+ * the same skeleton) built by src/traffic/people/: lofted body and clothing
+ * with realistic proportions (~7.6 heads), October-Toronto wardrobe, hair,
+ * hats, bags and hand props, a face-tile head. Geometry is cached by shape
+ * and shared between figures; only the vertex-colour buffer is per person.
+ *
+ * The original interface is kept: `root`, limb handles (now bones), `walk`
+ * and `pedal`; the extras (`tick`, `stride`, `setDistance`, `rain`) let the
+ * systems drive foot-planted gaits, idle weight shifts and LOD.
  */
 
 import * as THREE from 'three';
+import { B, buildBones, boneInverses } from './people/rig';
+import { randomLook, recolourLook, shapeKey, Region, type LookOpts, type PersonLook } from './people/look';
+import { buildShape, type PersonShape } from './people/body';
+import { PersonAnimator, type BikeFit } from './people/anim';
+import { peopleMaterial } from './people/material';
 
-const SKIN = [0xc9a188, 0x8a6248, 0x6e4a34, 0xd8b49a, 0xa87a5c, 0xf0cdb0];
-const SHIRT = [0x5a7d9a, 0x9a5a5a, 0x6a8a5a, 0x8a7a9a, 0xd0c8b8, 0x44505e, 0xb86a3a, 0x2e2e34, 0xe9e2d3, 0x3f6b9c];
-const PANTS = [0x2e3540, 0x3a3a44, 0x5c4a3a, 0x24344a, 0x6b6b70, 0x1e1e22];
-const HAIR = [0x2b1d14, 0x0f0e0e, 0x6b4a2a, 0xb08a4a, 0x8a8a8a];
-
-const matCache = new Map<number, THREE.MeshStandardMaterial>();
-function mat(color: number, rough = 0.9): THREE.MeshStandardMaterial {
-  let m = matCache.get(color);
-  if (!m) {
-    m = new THREE.MeshStandardMaterial({ color, roughness: rough });
-    matCache.set(color, m);
-  }
-  return m;
-}
+export type { BikeFit } from './people/anim';
+export type { PersonLook } from './people/look';
 
 export interface Figure {
   root: THREE.Group;
-  armL: THREE.Group;
-  armR: THREE.Group;
-  legL: THREE.Group;
-  legR: THREE.Group;
-  torso: THREE.Group;
-  /** Advance the walk cycle (phase in radians) — swings limbs and bobs. */
-  walk(phase: number, amount: number): void;
-  /** Pose legs for pedalling from a crank angle. */
-  pedal(crank: number): void;
+  armL: THREE.Object3D;
+  armR: THREE.Object3D;
+  legL: THREE.Object3D;
+  legR: THREE.Object3D;
+  torso: THREE.Object3D;
+  /** Walk cycle (phase in radians, 2π per stride) blended with the idle stance by `amount`. */
+  walk(phase: number, amount: number, speed?: number): void;
+  /**
+   * Seated pedalling pose from a crank angle (0 = right pedal at 12 o'clock).
+   * `fit` is in the space the root sits in (bike space); `stand` 0..1 blends
+   * to straddling the stopped bike with both feet down.
+   */
+  pedal(crank: number, fit?: BikeFit, stand?: number): void;
+  /** Advance idle micro-motion (weight shifts, glances, breathing). */
+  tick(dt: number): void;
+  /** Stride length (m per 2π of walk phase) at a speed — advance phase by 2π·v·dt / stride(v). */
+  stride(speed: number): number;
+  /** Pick the LOD for a camera distance (metres). */
+  setDistance(dist: number): void;
+  /** Rain: umbrellas go up. */
+  setRain(on: boolean): void;
+  readonly look: PersonLook;
+  /** Standing height (crown), metres. */
+  readonly height: number;
+  /** Proportions a bike fit needs (metres, at this figure's size). */
+  readonly rider: { height: number; hipH: number; torso: number; arm: number };
 }
 
-const capsuleCache = new Map<string, THREE.CapsuleGeometry>();
-function capsule(r: number, len: number): THREE.CapsuleGeometry {
-  const k = `${r}|${len}`;
-  let g = capsuleCache.get(k);
-  if (!g) {
-    g = new THREE.CapsuleGeometry(r, len, 3, 8);
-    capsuleCache.set(k, g);
+const shapeCache = new Map<string, PersonShape>();
+/** LOD switch distances (m) and the distance past which figures stop casting shadows. */
+const LOD1_DIST = 24;
+const LOD2_DIST = 58;
+const SHADOW_DIST = 70;
+/**
+ * Distinct pedestrian outfit cuts built per session. Each new cut costs
+ * ~50 ms of lofting; past the cap a new pedestrian reuses a built cut with
+ * fresh colours, skin and stature (see recolourLook), which is free.
+ */
+const PED_SHAPE_CAP = 28;
+const pedCuts: PersonLook[] = [];
+const _c = new THREE.Color();
+
+/** Fill a Uint16 colour buffer from a person's palette and the shape's per-vertex region/shade. */
+function colourBuffer(shape: PersonShape, lod: number, look: PersonLook): THREE.BufferAttribute {
+  const { region, shade } = shape.lods[lod];
+  const lin: number[] = [];
+  for (let r = 0; r < Region.COUNT; r++) {
+    _c.setHex(look.colors[r] ?? 0x808080);
+    lin.push(_c.r, _c.g, _c.b);
   }
-  return g;
+  const n = region.length;
+  const arr = new Uint16Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const k = region[i] * 3;
+    const s = shade[i] * 65535;
+    arr[i * 3] = Math.min(65535, lin[k] * s);
+    arr[i * 3 + 1] = Math.min(65535, lin[k + 1] * s);
+    arr[i * 3 + 2] = Math.min(65535, lin[k + 2] * s);
+  }
+  return new THREE.BufferAttribute(arr, 3, true);
 }
 
-/** Build a ~1.7 m figure facing +z, feet at y=0. `rng` picks clothing. */
-export function buildFigure(rng: () => number, scale = 1): Figure {
+/** Build a person from an explicit look. */
+export function buildPerson(look: PersonLook, seed = 1): Figure {
+  const key = shapeKey(look);
+  let shape = shapeCache.get(key);
+  if (!shape) {
+    shape = buildShape(look);
+    shapeCache.set(key, shape);
+  }
   const root = new THREE.Group();
-  const skin = mat(SKIN[Math.floor(rng() * SKIN.length)]);
-  const shirt = mat(SHIRT[Math.floor(rng() * SHIRT.length)]);
-  const pants = mat(PANTS[Math.floor(rng() * PANTS.length)]);
-  const hair = mat(HAIR[Math.floor(rng() * HAIR.length)]);
-  const hipY = 0.86 * scale;
-  const shoulderY = 1.42 * scale;
-
-  const torso = new THREE.Group();
-  torso.position.y = hipY;
-  const body = new THREE.Mesh(capsule(0.16 * scale, 0.42 * scale), shirt);
-  body.position.y = 0.32 * scale;
-  body.castShadow = true;
-  torso.add(body);
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.05 * scale, 0.06 * scale, 0.08 * scale, 8), skin);
-  neck.position.y = 0.62 * scale;
-  torso.add(neck);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.11 * scale, 12, 10), skin);
-  head.position.y = 0.76 * scale;
-  head.castShadow = true;
-  torso.add(head);
-  // hair cap or hat
-  const style = rng();
-  if (style < 0.6) {
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.115 * scale, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), hair);
-    cap.position.y = 0.775 * scale;
-    torso.add(cap);
-  } else if (style < 0.8) {
-    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.15 * scale, 0.15 * scale, 0.02 * scale, 12), mat(0x2a2a2e));
-    brim.position.y = 0.8 * scale;
-    const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.1 * scale, 0.11 * scale, 0.1 * scale, 12), mat(0x2a2a2e));
-    crown.position.y = 0.86 * scale;
-    torso.add(brim, crown);
-  } else {
-    const beanie = new THREE.Mesh(new THREE.SphereGeometry(0.12 * scale, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.6), mat(SHIRT[Math.floor(rng() * SHIRT.length)]));
-    beanie.position.y = 0.78 * scale;
-    torso.add(beanie);
-  }
-  if (rng() < 0.35) {
-    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.26 * scale, 0.34 * scale, 0.14 * scale), mat(SHIRT[Math.floor(rng() * SHIRT.length)], 0.8));
-    pack.position.set(0, 0.36 * scale, -0.2 * scale);
-    torso.add(pack);
-  }
-  root.add(torso);
-
-  const limb = (r: number, len: number, m: THREE.Material, y: number, x: number): THREE.Group => {
-    const g = new THREE.Group();
-    g.position.set(x, y, 0);
-    const upper = new THREE.Mesh(capsule(r, len), m);
-    upper.position.y = -len / 2 - r * 0.5;
-    upper.castShadow = true;
-    g.add(upper);
-    return g;
+  root.name = 'person';
+  const scale = look.height / shape.refHeight;
+  root.scale.setScalar(scale);
+  const bones = buildBones(shape.dims);
+  root.add(bones[0]);
+  const skeleton = new THREE.Skeleton(bones, boneInverses(shape.dims));
+  const mat = peopleMaterial();
+  const meshes: THREE.SkinnedMesh[] = shape.lods.map((l, i) => {
+    const g = new THREE.BufferGeometry();
+    for (const name of ['position', 'normal', 'uv', 'pbr', 'skinIndex', 'skinWeight']) g.setAttribute(name, l.geo.getAttribute(name));
+    g.setIndex(l.geo.getIndex());
+    g.setAttribute('color', colourBuffer(shape!, i, look));
+    const H = shape!.refHeight;
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, H * 0.55, 0), H * 0.75 + (look.prop === 'umbrella' ? 0.6 : 0));
+    g.boundingBox = new THREE.Box3(new THREE.Vector3(-0.9, 0, -0.9), new THREE.Vector3(0.9, H + 0.8, 0.9));
+    const m = new THREE.SkinnedMesh(g, mat);
+    m.boundingSphere = g.boundingSphere.clone();
+    m.boundingBox = g.boundingBox.clone();
+    m.bind(skeleton, new THREE.Matrix4());
+    m.castShadow = true;
+    m.receiveShadow = true;
+    m.visible = i === 0;
+    root.add(m);
+    return m;
+  });
+  const anim = new PersonAnimator(bones, shape.dims, look, shape.armOut, seed);
+  const d = shape.dims;
+  const rider = {
+    height: look.height,
+    hipH: d.joints[B.pelvis].y * scale,
+    torso: (d.joints[B.upperArmL].y - d.joints[B.pelvis].y) * scale,
+    arm: (d.upperArmLen + d.forearmLen + 0.45 * d.handLen) * scale,
   };
-  const armL = limb(0.05 * scale, 0.52 * scale, shirt, shoulderY, 0.22 * scale);
-  const armR = limb(0.05 * scale, 0.52 * scale, shirt, shoulderY, -0.22 * scale);
-  // hands
-  for (const a of [armL, armR]) {
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.05 * scale, 8, 6), skin);
-    hand.position.y = -0.62 * scale;
-    a.add(hand);
-  }
-  const legL = limb(0.07 * scale, 0.7 * scale, pants, hipY, 0.1 * scale);
-  const legR = limb(0.07 * scale, 0.7 * scale, pants, hipY, -0.1 * scale);
-  for (const l of [legL, legR]) {
-    const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.1 * scale, 0.07 * scale, 0.24 * scale), mat(0x1a1a1c, 0.7));
-    shoe.position.set(0, -0.83 * scale, 0.05 * scale);
-    l.add(shoe);
-  }
-  root.add(armL, armR, legL, legR);
-
-  return {
+  // the fit arrives in bike space; the animator works in (scaled) root space
+  const localFit: BikeFit = { seat: new THREE.Vector3(), bb: new THREE.Vector3(), crankLen: 0, pedalX: 0, gripL: new THREE.Vector3(), gripR: new THREE.Vector3(), lean: 0 };
+  let lod = 0;
+  const fig: Figure = {
     root,
-    armL,
-    armR,
-    legL,
-    legR,
-    torso,
-    walk(phase, amount) {
-      const sw = Math.sin(phase) * 0.55 * amount;
-      legL.rotation.x = sw;
-      legR.rotation.x = -sw;
-      armL.rotation.x = -sw * 0.8;
-      armR.rotation.x = sw * 0.8;
-      torso.position.y = hipY + Math.abs(Math.cos(phase)) * 0.025 * amount;
-      torso.rotation.y = Math.sin(phase) * 0.05 * amount;
+    armL: bones[B.upperArmL],
+    armR: bones[B.upperArmR],
+    legL: bones[B.thighL],
+    legR: bones[B.thighR],
+    torso: bones[B.chest],
+    look,
+    height: look.height,
+    rider,
+    walk(phase, amount, speed = 1.35) {
+      anim.pose(phase, amount, speed / scale);
     },
-    pedal(crank) {
-      legL.rotation.x = -0.9 + Math.sin(crank) * 0.45;
-      legR.rotation.x = -0.9 + Math.sin(crank + Math.PI) * 0.45;
-      armL.rotation.x = -1.1;
-      armR.rotation.x = -1.1;
-      torso.rotation.x = 0.35;
+    pedal(crank, fit, stand = 0) {
+      if (!fit) return;
+      const inv = 1 / scale;
+      localFit.seat.copy(fit.seat).multiplyScalar(inv);
+      localFit.bb.copy(fit.bb).multiplyScalar(inv);
+      localFit.gripL.copy(fit.gripL).multiplyScalar(inv);
+      localFit.gripR.copy(fit.gripR).multiplyScalar(inv);
+      localFit.crankLen = fit.crankLen * inv;
+      localFit.pedalX = fit.pedalX * inv;
+      localFit.lean = fit.lean;
+      localFit.standFwd = (fit.standFwd ?? 0.2) * inv;
+      anim.pedal(crank, localFit, stand);
+    },
+    tick(dt) {
+      anim.tick(dt);
+    },
+    stride(speed) {
+      return anim.stride(speed / scale) * scale;
+    },
+    setDistance(dist) {
+      // LOD0 for close-ups, LOD1 through chase-camera range, LOD2 (a few
+      // hundred pixels of person at most) beyond; far figures stop casting
+      const want = dist > LOD2_DIST ? 2 : dist > LOD1_DIST ? 1 : 0;
+      if (want !== lod) {
+        meshes[lod].visible = false;
+        meshes[want].visible = true;
+        lod = want;
+      }
+      const cast = dist < SHADOW_DIST;
+      if (meshes[lod].castShadow !== cast) for (const m of meshes) m.castShadow = cast;
+    },
+    setRain(on) {
+      anim.rain = on;
     },
   };
+  fig.walk(0, 0);
+  return fig;
+}
+
+/**
+ * Build a random October-Toronto pedestrian (or rider, with `opts`).
+ * `scale` is kept for API compatibility; stature now comes from the look.
+ */
+export function buildFigure(rng: () => number, scale = 1, opts: LookOpts = {}): Figure {
+  void scale;
+  let look = randomLook(rng, opts);
+  const plain = !opts.cyclist && !opts.delivery && opts.child === undefined;
+  if (plain && !shapeCache.has(shapeKey(look))) {
+    if (pedCuts.length >= PED_SHAPE_CAP) look = recolourLook(rng, pedCuts[Math.floor(rng() * pedCuts.length) % pedCuts.length]);
+    else pedCuts.push(look);
+  }
+  return buildPerson(look, Math.floor(rng() * 1e6));
+}
+
+/** Number of distinct body/outfit geometries built so far (diagnostics). */
+export function builtShapeCount(): number {
+  return shapeCache.size;
 }

@@ -7,6 +7,7 @@
 
 import * as THREE from 'three';
 import { clamp01, damp, lerp } from '../core/math';
+import { Rain } from './rain';
 import type { WeatherKind } from '../core/types';
 
 interface WeatherProfile {
@@ -22,13 +23,14 @@ interface WeatherProfile {
 }
 
 const PROFILES: Record<WeatherKind, WeatherProfile> = {
-  clear: { grip: 1, fogNear: 250, fogFar: 1500, rainAudio: 0, particles: null, skyDim: 0, cloud: 0.38, wet: 0, snow: 0 },
-  rain: { grip: 0.74, fogNear: 150, fogFar: 800, rainAudio: 1, particles: 'rain', skyDim: 0.45, cloud: 0.96, wet: 1, snow: 0 },
-  fog: { grip: 0.95, fogNear: 18, fogFar: 150, rainAudio: 0, particles: null, skyDim: 0.3, cloud: 0.85, wet: 0.35, snow: 0 },
-  snow: { grip: 0.52, fogNear: 60, fogFar: 420, rainAudio: 0.25, particles: 'snow', skyDim: 0.35, cloud: 0.92, wet: 0.3, snow: 1 },
+  // fogNear = haze scale height (m), fogFar = visibility (m): see render/atmoFog.ts
+  clear: { grip: 1, fogNear: 900, fogFar: 26000, rainAudio: 0, particles: null, skyDim: 0, cloud: 0.38, wet: 0, snow: 0 },
+  rain: { grip: 0.74, fogNear: 1400, fogFar: 2600, rainAudio: 1, particles: 'rain', skyDim: 0.45, cloud: 0.96, wet: 1, snow: 0 },
+  fog: { grip: 0.95, fogNear: 140, fogFar: 190, rainAudio: 0, particles: null, skyDim: 0.3, cloud: 0.85, wet: 0.35, snow: 0 },
+  snow: { grip: 0.52, fogNear: 700, fogFar: 900, rainAudio: 0.25, particles: 'snow', skyDim: 0.35, cloud: 0.92, wet: 0.3, snow: 1 },
 };
 
-const RAIN_COUNT = 1800;
+const RAIN_COUNT = 9000;
 
 let flakeTex: THREE.CanvasTexture | null = null;
 function flakeSprite(): THREE.CanvasTexture {
@@ -46,8 +48,8 @@ function flakeSprite(): THREE.CanvasTexture {
   flakeTex = new THREE.CanvasTexture(c);
   return flakeTex;
 }
-const SNOW_COUNT = 1100;
-const BOX = { w: 90, h: 40, d: 90 };
+const SNOW_COUNT = 9000;
+const BOX = { w: 60, h: 26, d: 60 };
 
 export class WeatherSystem {
   kind: WeatherKind = 'clear';
@@ -66,33 +68,16 @@ export class WeatherSystem {
   wetness = 0;
   snowCover = 0;
 
-  private rain: THREE.LineSegments;
+  private rain: Rain;
   private snow: THREE.Points;
-  private rainVel: Float32Array;
   private snowPhase: Float32Array;
   particleScale = 1;
+  /** Sky radiance the drops and flakes scatter (set by the engine each frame). */
+  readonly light = new THREE.Color(0.5, 0.55, 0.6);
 
   constructor(scene: THREE.Scene) {
-    // rain: short vertical streaks (line segments) falling through a box around the player
-    const rainGeo = new THREE.BufferGeometry();
-    const rp = new Float32Array(RAIN_COUNT * 6);
-    this.rainVel = new Float32Array(RAIN_COUNT);
-    for (let i = 0; i < RAIN_COUNT; i++) {
-      const x = (Math.random() - 0.5) * BOX.w;
-      const y = Math.random() * BOX.h;
-      const z = (Math.random() - 0.5) * BOX.d;
-      rp[i * 6] = x;
-      rp[i * 6 + 1] = y;
-      rp[i * 6 + 2] = z;
-      rp[i * 6 + 3] = x;
-      rp[i * 6 + 4] = y + 0.45;
-      rp[i * 6 + 5] = z;
-      this.rainVel[i] = 22 + Math.random() * 10;
-    }
-    rainGeo.setAttribute('position', new THREE.BufferAttribute(rp, 3));
-    this.rain = new THREE.LineSegments(rainGeo, new THREE.LineBasicMaterial({ color: 0xaebfd0, transparent: true, opacity: 0.0, depthWrite: false }));
-    this.rain.frustumCulled = false;
-    scene.add(this.rain);
+    this.rain = new Rain(RAIN_COUNT);
+    scene.add(this.rain.mesh);
 
     const snowGeo = new THREE.BufferGeometry();
     const sp = new Float32Array(SNOW_COUNT * 3);
@@ -104,10 +89,17 @@ export class WeatherSystem {
       this.snowPhase[i] = Math.random() * Math.PI * 2;
     }
     snowGeo.setAttribute('position', new THREE.BufferAttribute(sp, 3));
-    this.snow = new THREE.Points(
-      snowGeo,
-      new THREE.PointsMaterial({ color: 0xf4f8fc, size: 0.22, map: flakeSprite(), transparent: true, opacity: 0.0, depthWrite: false, alphaTest: 0.05 }),
-    );
+    const flakes = new THREE.PointsMaterial({ color: 0xf4f8fc, size: 0.085, map: flakeSprite(), transparent: true, opacity: 0.0, depthWrite: false });
+    // a flake right by the lens is a faint blur, never a snowball
+    flakes.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying float vNear;')
+        .replace('#include <fog_vertex>', '#include <fog_vertex>\n  gl_PointSize = min( gl_PointSize, scale * size * 0.22 );\n  vNear = smoothstep( 0.8, 5.0, - mvPosition.z );');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying float vNear;')
+        .replace('#include <opaque_fragment>', 'diffuseColor.a *= 0.15 + 0.85 * vNear;\n#include <opaque_fragment>');
+    };
+    this.snow = new THREE.Points(snowGeo, flakes);
     this.snow.frustumCulled = false;
     scene.add(this.snow);
   }
@@ -152,36 +144,10 @@ export class WeatherSystem {
     // --- particles around the player ---------------------------------
     const rainOn = this.to.particles === 'rain' ? this.blend : this.from.particles === 'rain' ? 1 - this.blend : 0;
     const snowOn = this.to.particles === 'snow' ? this.blend : this.from.particles === 'snow' ? 1 - this.blend : 0;
-    (this.rain.material as THREE.LineBasicMaterial).opacity = rainOn * 0.55;
+    this.rain.update(dt, rainOn, Math.floor(RAIN_COUNT * this.particleScale), this.light, vx, vz);
     (this.snow.material as THREE.PointsMaterial).opacity = snowOn * 0.9;
-    this.rain.visible = rainOn > 0.01;
     this.snow.visible = snowOn > 0.01;
 
-    const activeRain = Math.floor(RAIN_COUNT * this.particleScale);
-    this.rain.geometry.setDrawRange(0, activeRain * 2);
-    if (this.rain.visible) {
-      const pos = this.rain.geometry.getAttribute('position') as THREE.BufferAttribute;
-      const arr = pos.array as Float32Array;
-      for (let i = 0; i < activeRain; i++) {
-        const fall = this.rainVel[i] * dt;
-        arr[i * 6 + 1] -= fall;
-        arr[i * 6 + 4] -= fall;
-        if (arr[i * 6 + 1] < py - 2) {
-          const x = px + (Math.random() - 0.5) * BOX.w + vx * 1.2;
-          const y = py + BOX.h * (0.7 + Math.random() * 0.3);
-          const z = pz + (Math.random() - 0.5) * BOX.d + vz * 1.2;
-          arr[i * 6] = x;
-          arr[i * 6 + 1] = y;
-          arr[i * 6 + 2] = z;
-          arr[i * 6 + 3] = x - vx * 0.02;
-          arr[i * 6 + 4] = y + 0.45;
-          arr[i * 6 + 5] = z - vz * 0.02;
-        }
-      }
-      pos.clearUpdateRanges();
-      pos.addUpdateRange(0, activeRain * 6);
-      pos.needsUpdate = true;
-    }
     const activeSnow = Math.floor(SNOW_COUNT * this.particleScale);
     this.snow.geometry.setDrawRange(0, activeSnow);
     if (this.snow.visible) {

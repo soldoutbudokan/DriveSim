@@ -583,3 +583,8 @@ input[type='text'] {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
+
+/* driver's-seat view: the car has its own cluster and map */
+#ui.in-cockpit #dash { display: none; }
+/* still drawn: the dash screen copies this canvas */
+#ui.in-cockpit #minimapWrap { opacity: 0; }

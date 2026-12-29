@@ -14,8 +14,14 @@ import type { WorldBase } from '../core/engine';
 import { RoadNetwork, type Lane, SIDEWALK_W } from './network';
 import { buildMapDefs, LOT_RECT, MANEUVERS, PARKING_BAYS, PXO, SPAWNS, ZONES, type ZoneDef } from './map';
 import { buildRoadGeometry, type RoadGroup } from './geometry';
+import { junctionPaved } from './road/layout';
+import { ROAD_CANYON_AMBIENT } from './road/surfaces';
 import { SignalSystem, type LightState } from './signals';
+import { finishLampField } from '../render/lampField';
+import { cutGroundUnderRoads } from './road/groundMask';
 import { buildProps, type PropsResult } from './props';
+import { ExpressTraffic, expressNetwork } from './express';
+import { buildFarCity, type FarCityHandle } from './landmarks';
 
 export interface ManeuverSpot {
   x: number;
@@ -43,6 +49,10 @@ export class CityWorld implements WorldBase {
   readonly props: PropsResult;
   readonly pxo: PxoState;
   private roads: RoadGroup;
+  /** Lake, islands, CN Tower, skyline, backdrop city and 401 dressing. */
+  private far: FarCityHandle;
+  private expressRoads: RoadGroup;
+  private express: ExpressTraffic;
   readonly zones: ZoneDef[] = ZONES;
 
   constructor() {
@@ -58,6 +68,16 @@ export class CityWorld implements WorldBase {
     const t3 = performance.now();
     this.props = buildProps(this.net, this.collision);
     this.group.add(this.props.group);
+    // the 401 express lanes: scenery with its own private road network
+    const express = expressNetwork();
+    this.expressRoads = buildRoadGeometry(express);
+    this.group.add(this.expressRoads);
+    cutGroundUnderRoads(this.props.ground, [this.roads, this.expressRoads]);
+    this.express = new ExpressTraffic();
+    this.group.add(this.express.group);
+    this.far = buildFarCity(this.net, express);
+    this.group.add(this.far.group);
+    finishLampField(); // the 401's lamps joined after the city's
     const t4 = performance.now();
     console.info(`DriveSim world built in ${Math.round(t4 - t0)} ms (network ${Math.round(t1 - t0)}, roads ${Math.round(t2 - t1)}, signals ${Math.round(t3 - t2)}, props ${Math.round(t4 - t3)})`);
 
@@ -65,20 +85,7 @@ export class CityWorld implements WorldBase {
     const smp = polylineAt(pxoEdge.center, PXO.s);
     this.pxo = { x: smp.point.x, z: smp.point.z, heading: headingOf(smp.dir), active: false, occupied: 0 };
     this.signals.buildPxo(this.pxo.x, this.pxo.z, this.pxo.heading);
-    // zebra paint for the PXO
-    this.paintPxo(smp.point, smp.dir, Math.max(pxoEdge.halfL, pxoEdge.halfR));
-  }
-
-  private paintPxo(p: V2, dir: V2, halfW: number): void {
-    const mat = new THREE.MeshStandardMaterial({ color: 0xdfe5ea, roughness: 0.7 });
-    for (let t = -halfW + 0.6; t <= halfW - 0.6; t += 1.05) {
-      const bar = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 2.8), mat);
-      bar.rotation.x = -Math.PI / 2;
-      bar.rotation.z = -Math.atan2(dir.x, dir.z);
-      bar.position.set(p.x + dir.z * t, 0.06, p.z - dir.x * t);
-      bar.receiveShadow = true;
-      this.group.add(bar);
-    }
+    // (the PXO's zebra, borders and shark teeth are painted by the road geometry)
   }
 
   /* ---------------- WorldBase ---------------- */
@@ -102,13 +109,14 @@ export class CityWorld implements WorldBase {
         if (!bestWalk || h > bestWalk.h) bestWalk = { h };
       }
     }
-    // intersection discs: near a node within radius counts as road
+    // intersections: the drawn junction surface (curb returns) where there is one,
+    // else a disc around the node
     if (!bestRoad) {
       for (const e of edges) {
         for (const nid of [e.def.from, e.def.to]) {
           const n = this.net.node(nid);
           const d = Math.hypot(x - n.def.x, z - n.def.z);
-          if (d <= n.radius + 0.6) {
+          if (junctionPaved(this.net, n, x, z) ?? d <= n.radius + 0.6) {
             bestRoad = { h: 0 };
             break;
           }
@@ -172,20 +180,41 @@ export class CityWorld implements WorldBase {
 
   setNight(f: number): void {
     this.props.setNight(f);
+    this.far.setNight(f);
+    this.express.setNight(f);
+  }
+
+  /**
+   * With the street reflection probe the environment already contains the
+   * facades, so the roads' sky-only canyon correction is mostly not needed.
+   */
+  setCityProbe(active: boolean): void {
+    ROAD_CANYON_AMBIENT.value = active ? 0.12 : 0.45;
   }
 
   /** Rain sheen on asphalt / paint (0..1). */
   setWetness(f: number): void {
     this.roads.setWetness?.(f);
+    this.expressRoads.setWetness?.(f);
+    // rain means overcast: the lake goes from slate blue to steel grey
+    this.far.setOvercast(f);
   }
 
-  /** Snow cover on grass (0..1). */
+  /** Snow cover on grass, salt/slush on the roads (0..1). */
   setSnow(f: number): void {
     this.props.setSnow(f);
+    this.roads.setSnow?.(f);
+    this.expressRoads.setSnow?.(f);
+  }
+
+  viewFrom(x: number, z: number): void {
+    this.props.parked.update(x, z);
+    this.express.view(x, z);
   }
 
   update(dt: number, simTime: number): void {
     this.signals.update(simTime);
+    this.express.update(dt);
     this.signals.setPxoActive(this.pxo.active);
     for (const cone of this.props.cones) {
       if (cone.knocked && cone.t < 1) {

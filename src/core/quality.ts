@@ -4,7 +4,11 @@ export type Tier = 'low' | 'medium' | 'high' | 'ultra';
 
 export interface TierConfig {
   pixelRatioCap: number;
-  shadowMap: number; // 0 = off
+  shadowMap: number; // 0 = off (near cascade size)
+  /** Far sun-shadow cascade size (0 = single cascade). */
+  shadowFar: number;
+  /** Screen-space ambient occlusion. */
+  ao: boolean;
   bloom: boolean;
   particleScale: number;
   antialias: boolean;
@@ -13,10 +17,10 @@ export interface TierConfig {
 }
 
 export const TIERS: Record<Tier, TierConfig> = {
-  low: { pixelRatioCap: 1, maxPixels: 1280 * 720, shadowMap: 0, bloom: false, particleScale: 0.35, antialias: false },
-  medium: { pixelRatioCap: 1.25, maxPixels: 1600 * 900, shadowMap: 1024, bloom: false, particleScale: 0.7, antialias: true },
-  high: { pixelRatioCap: 1.75, maxPixels: 2560 * 1440, shadowMap: 2048, bloom: true, particleScale: 1, antialias: true },
-  ultra: { pixelRatioCap: 2, maxPixels: 3840 * 2160, shadowMap: 4096, bloom: true, particleScale: 1, antialias: true },
+  low: { pixelRatioCap: 1, maxPixels: 1280 * 720, shadowMap: 0, shadowFar: 0, ao: false, bloom: false, particleScale: 0.35, antialias: false },
+  medium: { pixelRatioCap: 1.25, maxPixels: 1600 * 900, shadowMap: 2048, shadowFar: 0, ao: false, bloom: false, particleScale: 0.7, antialias: true },
+  high: { pixelRatioCap: 1.75, maxPixels: 2560 * 1440, shadowMap: 2048, shadowFar: 2048, ao: true, bloom: true, particleScale: 1, antialias: true },
+  ultra: { pixelRatioCap: 2, maxPixels: 3840 * 2160, shadowMap: 4096, shadowFar: 4096, ao: true, bloom: true, particleScale: 1, antialias: true },
 };
 
 export function renderPixelRatio(tier: Tier, width: number, height: number, dpr: number): number {

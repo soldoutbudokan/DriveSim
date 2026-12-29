@@ -20,6 +20,8 @@ import { ReplayPlayer } from '../replay/player';
 import type { ReplayPayload } from '../replay/format';
 import { Profiles, listReplayMetas, getReplay, deleteReplay } from '../persistence/store';
 import { renderDashboard } from '../telemetry/dashboard';
+import { prewarmCars } from '../vehicle/carFactory';
+import { setPedestrianDensity } from '../traffic/pedestrian';
 
 export type Mode = 'menu' | 'free' | 'lesson' | 'exam' | 'replay';
 
@@ -70,6 +72,8 @@ export class GameApp {
     });
 
     this.applySettings();
+    // build one of each traffic kind now so the first spawns don't hitch
+    prewarmCars();
 
     this.engine.hooks.tick = (dt) => this.tick(dt);
     this.engine.hooks.inputEnabled = () => !this.menus.visible && this.mode !== 'menu' && this.mode !== 'replay';
@@ -91,7 +95,21 @@ export class GameApp {
     this.showMainMenu();
   }
 
+  private lastRain: boolean | null = null;
+  private lastCrowdTier = '';
+
   private tick(dt: number): void {
+    // umbrellas up when it rains; sidewalk crowd density follows the graphics tier
+    const rain = this.engine.weather.kind === 'rain';
+    if (rain !== this.lastRain) {
+      this.traffic.peds.setRain(rain);
+      this.lastRain = rain;
+    }
+    const tier = this.engine.tier;
+    if (tier !== this.lastCrowdTier) {
+      setPedestrianDensity({ low: 0.35, medium: 0.7, high: 1, ultra: 1.4 }[tier]);
+      this.lastCrowdTier = tier;
+    }
     this.engine.camera.showcase = this.mode === 'menu';
     if (this.mode === 'free' || this.mode === 'lesson' || this.mode === 'exam') {
       this.coach.update(dt);
