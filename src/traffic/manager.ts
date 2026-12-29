@@ -90,7 +90,7 @@ export class TrafficManager implements TrafficContext {
   lod: 'full' | 'far' = 'full';
   /** Target car population scale (settings). */
   density = 1;
-  baseCars = 36;
+  baseCars = 46;
   /** The first fill may spawn anywhere; later cars arrive out of sight. */
   private populated = false;
 
@@ -149,8 +149,11 @@ export class TrafficManager implements TrafficContext {
     const drive = this.net.lanes.filter(
       (l) => l.kind === 'drive' && !l.merge && l.edge.def.kind !== 'lot' && l.edge.def.kind !== 'roundabout' && l.len > 40,
     );
+    // keep the street being driven busy: half the cars start somewhere along it
+    const street = this.playerUser.laneId ? this.net.laneById(this.playerUser.laneId)?.edge.def.name : undefined;
+    const here = street && Math.random() < 0.5 ? drive.filter((l) => l.edge.def.name === street) : [];
     for (let tries = 0; tries < 24; tries++) {
-      const lane = drive[Math.floor(Math.random() * drive.length)];
+      const lane = tries < 14 && here.length ? here[Math.floor(Math.random() * here.length)] : drive[Math.floor(Math.random() * drive.length)];
       const s = 12 + Math.random() * (lane.len - 26);
       const smp = polylineAt(lane.poly, s);
       const dp = Math.hypot(smp.point.x - px, smp.point.z - pz);

@@ -157,10 +157,10 @@ export function buildCity(collision: CollisionWorld, deps: CityDeps, seed = 77):
       const Z0 = ROW_EDGES[r];
       const Z1 = ROW_EDGES[r + 1];
       // property lines
-      const pN = Z0 + deps.streetHalf((X0 + X1) / 2, Z0) + SIDEWALK_W;
-      const pS = Z1 - deps.streetHalf((X0 + X1) / 2, Z1) - SIDEWALK_W;
-      const pW = X0 + deps.streetHalf(X0, (Z0 + Z1) / 2) + SIDEWALK_W;
-      const pE = X1 - deps.streetHalf(X1, (Z0 + Z1) / 2) - SIDEWALK_W;
+      const pN = Z0 + deps.streetHalf((X0 + X1) / 2, Z0 + 2) + SIDEWALK_W;
+      const pS = Z1 - deps.streetHalf((X0 + X1) / 2, Z1 - 2) - SIDEWALK_W;
+      const pW = X0 + deps.streetHalf(X0 + 2, (Z0 + Z1) / 2) + SIDEWALK_W;
+      const pE = X1 - deps.streetHalf(X1 - 2, (Z0 + Z1) / 2) - SIDEWALK_W;
       // corner clearance around big junctions (the roundabout)
       const clearNE = c === 4 && r === 1 ? 14 : c === 4 && r === 0 ? 14 : 0;
       const depth: Record<Side, number> = { N: faceDepth(plan.N, rng), S: faceDepth(plan.S, rng), W: faceDepth(plan.W, rng), E: faceDepth(plan.E, rng) };

@@ -82,12 +82,12 @@ float cloudDepth(vec3 p, float lod, bool detail) {
     bulge += (w2 - 0.55) * 210.0 + (w3 - 0.55) * 105.0 + (w4 - 0.55) * 46.0;
   }
   // the base stays level: bulges push the crown and flanks, not the underside
-  return min(heap - y + bulge * amp, y * 1.2 + 6.0 + bulge * 0.12) + min(m, 0.0) * 0.0;
+  return min(heap - y + bulge * amp, y * 1.2 + 6.0 + bulge * 0.34) + min(m, 0.0) * 0.0;
 }
 float cloudDensity(vec3 p, float lod, bool detail) {
   float m = cloudDepth(p, lod, detail);
   // soft over the outer few tens of metres, dense inside
-  float k = smoothstep(0.0, 95.0, m);
+  float k = smoothstep(0.0, 170.0, m);
   return k * (0.35 + 0.65 * k);
 }
 bool cloudNear(vec3 p, float lod) { return cloudDepth(p, lod, false) > -190.0; }
@@ -190,7 +190,7 @@ void main() {
     float cl = dot(cc, vec3(0.25, 0.6, 0.15));
     cc = mix(cc, vec3(cl) * vec3(1.0, 1.0, 1.01), 0.7);
     float white = dot(uSunLight, vec3(0.25, 0.6, 0.15)) * 0.105 + dot(zen, vec3(0.25, 0.6, 0.15)) * 0.9;
-    cc = mix(cc, vec3(white), 0.38);
+    cc = mix(cc, vec3(white), 0.5);
     acc = cc * thin;
     trans = 1.0 - thin;
   }
@@ -238,14 +238,14 @@ function buildHeap(): THREE.DataTexture {
   };
   // clouds gather in loose streets; sizes follow a power law (many small, few large)
   let placed = 0;
-  for (let tries = 0; tries < 4000 && placed < 150; tries++) {
+  for (let tries = 0; tries < 4000 && placed < 190; tries++) {
     const x = rng() * HEAP_TILE;
     const z = rng() * HEAP_TILE;
     const a = (Math.PI * 2) / HEAP_TILE;
     const street = Math.sin(a * (3 * x + 2 * z)) + Math.sin(a * (x - 3 * z) + 1.3) + 0.6 * Math.sin(a * (5 * x + z) + 4);
     if (street < 0.35 - rng() * 1.4) continue;
     placed++;
-    const R = 230 + 1000 * Math.pow(rng(), 2.6);
+    const R = 220 + 740 * Math.pow(rng(), 2.2);
     const dir = 0.6 + (rng() - 0.5) * 0.9;
     const n = 6 + Math.round(R / 70);
     for (let i = 0; i < n; i++) {

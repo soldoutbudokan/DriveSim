@@ -80,7 +80,8 @@ export function buildTrees(spots: TreeSpot[], group: THREE.Group, collision: Col
     if (s.height !== undefined) h = s.height;
     else if (s.scale !== undefined) h = matureHeight(id, ctx) * s.scale * (0.88 + rng() * 0.24);
     else h = pickHeight(id, ctx, rng);
-    h = Math.max(3, h);
+    // the City prunes street trees clear of the walk and of trucks: no knee-high crowns downtown
+    h = Math.max(ctx === 'downtown' ? 6.2 : 3, h);
     const sc = sizeClassFor(h);
     const variant = Math.floor(rng() * 3);
     const pick = pickAutumn(def, rng);

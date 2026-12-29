@@ -127,16 +127,17 @@ const FRAG_MAIN = /* glsl */ `
   Fac fc;
   {
     float style = vParams.z;
-    float seed = vParams.w;
+    float seed = floor(vParams.w * 1024.0 + 0.5) / 1024.0; // snapped: raw varyings make the hashes flip per pixel
+    float faceSeed = floor(vFaceSeed + 0.5);
     vec2 cell = vCell;
     vec2 fw = max(fwidth(cell), vec2(1e-4));
     // 0 when the window grid is resolved, 1 when cells are sub-pixel
     float far = smoothstep(0.35, 1.1, max(fw.x, fw.y));
     vec2 id = floor(cell);
     vec2 c = fract(cell);
-    float rnd = fHash(id + seed * 17.0 + vFaceSeed * 131.0);
+    float rnd = fHash(id + seed * 17.0 + faceSeed * 131.0);
     float rnd2 = fHash(id.yx * 1.37 + seed * 5.0 + 9.1);
-    float rowR = fHash(vec2(id.y, seed + vFaceSeed));
+    float rowR = fHash(vec2(id.y, seed + faceSeed));
     vec3 wall = vWall;
     vec3 glass = vGlass;
     float glassM = 0.0;     // glazed fraction of the pixel
@@ -266,13 +267,13 @@ const FRAG_MAIN = /* glsl */ `
     // night: a fraction of windows lit, warm or cool, with per-window brightness
     vec3 emit = vec3(0.0);
     if (uNight > 0.001 && litable > 0.0) {
-      float on = step(fHash(id * 0.731 + seed * 3.3 + vFaceSeed), vLit * 0.6);
+      float on = step(fHash(id * 0.731 + seed * 3.3 + faceSeed), vLit * 0.6);
       float warm = step(0.35, rnd2);
       vec3 lc = mix(vec3(0.85, 0.9, 1.0), vec3(1.0, 0.72, 0.42), warm) * (0.12 + 1.15 * rnd2 * rnd2 * fHash(id.yx * 1.31 + seed));
       // sub-pixel windows: average over runs of bays along a floor (suites / office
       // floors are lit together) modulated per floor, so a distant tower reads as a
       // dark mass with uneven horizontal glow bands rather than a uniformly lit box
-      float run = fHash(vec2(floor(cell.x / 7.0), id.y) + seed * 7.7 + vFaceSeed * 3.1);
+      float run = fHash(vec2(floor(cell.x / 7.0), id.y) + seed * 7.7 + faceSeed * 3.1);
       float flr = fHash(vec2(id.y * 0.37, seed + 4.0));
       vec3 avg = vec3(1.0, 0.8, 0.58) * 0.24 * vLit * (0.3 + 1.1 * run * run) * (0.55 + 0.9 * flr);
       emit = mix(on * lc, avg, far) * glassM * litable * uNight * 0.9;

@@ -239,15 +239,15 @@ E('shawE2', 'KE', 'QE', { lanesF: 1, lanesB: 1, ...SHAWE });
 E('shawE3', 'QE', 'PD', { lanesF: 1, lanesB: 1, ...SHAWE, via: [{ x: 700, z: 280 }, { x: 660, z: 340 }] });
 
 const BAT = { limit: 50, kind: 'city' as const, name: 'Bathurst Ave', area: 'West Side' };
-E('bat1', 'FB', 'KB', { lanesF: 1, lanesB: 1, ...BAT });
-E('bat2', 'KB', 'QB', { lanesF: 1, lanesB: 1, ...BAT });
+E('bat1', 'FB', 'KB', { lanesF: 1, lanesB: 1, ...BAT, parkingB: true });
+E('bat2', 'KB', 'QB', { lanesF: 1, lanesB: 1, ...BAT, parkingB: true });
 // parking bays on the west side (right of southbound travel)
 E('bat3', 'QB', 'PB', { lanesF: 1, lanesB: 1, limit: 40, kind: 'residential', name: 'Bathurst Ave', area: 'Harbord Village', parkingF: true });
 E('bat4', 'PB', 'BS', { lanesF: 1, lanesB: 1, limit: 40, kind: 'residential', name: 'Bathurst Ave', area: 'Harbord Village' });
 
 const SPA = { limit: 50, kind: 'city' as const, name: 'Spadina Ave', area: 'Downtown' };
-E('spa1', 'FS', 'KS', { lanesF: 2, lanesB: 2, ...SPA });
-E('spa2', 'KS', 'QS', { lanesF: 2, lanesB: 2, ...SPA });
+E('spa1', 'FS', 'KS', { lanesF: 2, lanesB: 2, ...SPA, parkingF: true, parkingB: true });
+E('spa2', 'KS', 'QS', { lanesF: 2, lanesB: 2, ...SPA, parkingF: true, parkingB: true });
 E('spa4', 'QS', 'PS', { lanesF: 1, lanesB: 1, limit: 40, kind: 'residential', name: 'Spadina Ave', area: 'Harbord Village', parkingF: true });
 
 /** University Avenue's planted centre median, m. */
@@ -259,8 +259,8 @@ E('uni3', 'QU', 'PU', { lanesF: 2, lanesB: 2, limit: 50, kind: 'city', name: 'Un
 E('uni4', 'PU', 'US', { lanesF: 1, lanesB: 1, limit: 40, kind: 'residential', name: 'University Ave', area: 'Harbord Village', parkingB: true, bike: true });
 
 const MCC = { limit: 50, kind: 'city' as const, name: 'McCaul Ave', area: 'Downtown' };
-E('mcc1', 'FM', 'KM', { lanesF: 1, lanesB: 1, ...MCC });
-E('mcc2', 'KM', 'QM', { lanesF: 1, lanesB: 1, ...MCC });
+E('mcc1', 'FM', 'KM', { lanesF: 1, lanesB: 1, ...MCC, parkingF: true });
+E('mcc2', 'KM', 'QM', { lanesF: 1, lanesB: 1, ...MCC, parkingF: true });
 E('mcc4', 'QM', 'PM', { lanesF: 1, lanesB: 1, limit: 40, kind: 'residential', name: 'McCaul Ave', area: 'Harbord Village', parkingF: true });
 E('mcc5', 'PM', 'MS', { lanesF: 1, lanesB: 1, limit: 40, kind: 'residential', name: 'McCaul Ave', area: 'Harbord Village', parkingF: true });
 

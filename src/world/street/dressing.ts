@@ -102,6 +102,8 @@ export function dressBlockFace(furn: Furniture, opts: BlockFaceOpts): BlockFaceR
   if (L < 6) return { treePits, poles };
   const strip = new Strip();
   const main = opts.kind === 'main';
+  /** Block lengths (~90 m) on this face: long faces repeat the whole set. */
+  const blocks = Math.max(1, Math.round(L / 90));
 
   /** World frame at distance `s`, `d` metres behind the curb face. */
   const at = (s: number, d: number): Frame => {
@@ -182,20 +184,22 @@ export function dressBlockFace(furn: Furniture, opts: BlockFaceOpts): BlockFaceR
 
   /* ---- hydrant ---- */
   if (opts.hydrant !== false) {
-    for (let k = 0; k < 6; k++) {
-      const s = s0 + L * (0.3 + rng() * 0.4);
+    for (let k = 0, left = blocks; k < 6 * blocks && left > 0; k++) {
+      const b = blocks - left;
+      const s = s0 + (L * (b + 0.3 + rng() * 0.4)) / blocks;
       if (!strip.take(s, 1.5, 1.5, 0, 0.9)) continue;
       const f = at(s, main ? 0.45 : 0.6);
       furn.hydrant(f.x, f.z, f.y, hRoad(f));
-      break;
+      left--;
     }
   }
 
   if (main) {
     /* ---- post-and-rings: clusters of 2–4 near the ends + singles ---- */
-    const want = 5 + Math.floor(rng() * 4);
+    const want = (5 + Math.floor(rng() * 4)) * blocks;
     let placed = 0;
-    const clusterAt = [s0 + 3 + rng() * 6, s1 - 9 - rng() * 6, s0 + L * (0.4 + rng() * 0.2)];
+    const clusterAt = [s0 + 3 + rng() * 6, s1 - 9 - rng() * 6];
+    for (let b = 0; b < blocks * 2 - 1; b++) clusterAt.push(s0 + (L * (b + 0.7 + rng() * 0.6)) / (blocks * 2 - 1 + 0.4));
     for (const c of clusterAt) {
       let s = c;
       const n = 2 + Math.floor(rng() * 3);
@@ -213,6 +217,14 @@ export function dressBlockFace(furn: Furniture, opts: BlockFaceOpts): BlockFaceR
     /* ---- bins: one near an end, maybe a second mid-block ---- */
     const binS = [rng() < 0.5 ? s0 + 2.5 : s1 - 2.5];
     if (L > 70 && rng() < 0.6) binS.push(s0 + L * 0.55);
+    for (let b = 1; b < blocks; b++) binS.push(s0 + (L * (b + rng() * 0.3)) / blocks);
+    // publication boxes break up the longer faces
+    for (let b = 0; b < blocks; b++) {
+      const s = s0 + (L * (b + 0.25 + rng() * 0.5)) / blocks;
+      if (rng() < 0.35 || !strip.take(s, 0.9, 0.9, 0, 1)) continue;
+      const f = at(s, 0.5);
+      furn.pubCorral(f.x, f.z, hWalk(f) + Math.PI, f.y, rng() < 0.5 ? 2 : 4);
+    }
     for (const s of binS) {
       for (const ds of [0, 1.5, -1.5, 3, -3]) {
         if (!strip.take(s + ds, 0.65, 0.65, 0, 1)) continue;
@@ -223,8 +235,8 @@ export function dressBlockFace(furn: Furniture, opts: BlockFaceOpts): BlockFaceR
     }
 
     /* ---- Green P pay-by-plate machine mid-block, with a sign on the nearest pole ---- */
-    for (const ds of [0, 2, -2, 4, -4, 6]) {
-      const s = s0 + L * 0.5 + ds;
+    for (let b = 0; b < blocks; b++) for (const ds of [0, 2, -2, 4, -4, 6]) {
+      const s = s0 + (L * (b + 0.5)) / blocks + ds;
       if (!strip.take(s, 0.35, 0.35, 0, 0.9)) continue;
       const f = at(s, 0.5);
       furn.greenP(f.x, f.z, hWalk(f), f.y);
@@ -244,7 +256,7 @@ export function dressBlockFace(furn: Furniture, opts: BlockFaceOpts): BlockFaceR
     }
 
     /* ---- A-frames in the frontage zone (building side), shop frontages only ---- */
-    const nA = opts.retail === false ? 0 : 2 + Math.floor(rng() * 3);
+    const nA = opts.retail === false ? 0 : (2 + Math.floor(rng() * 3)) * blocks;
     for (let i = 0; i < nA; i++) {
       const s = s0 + 3 + rng() * (L - 6);
       if (!strip.take(s, 0.45, 0.45, SIDEWALK_W - 0.8, SIDEWALK_W)) continue;

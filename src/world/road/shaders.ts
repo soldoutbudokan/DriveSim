@@ -146,7 +146,7 @@ void roadSurface() {
   float loc = vRoad.z;
   float curbD = vRoad.w;
   float kind = vInfo.x;
-  float seed = vInfo.y;
+  float seed = floor(vInfo.y * 256.0 + 0.5) / 256.0; // snapped: hashes of a raw varying flip per pixel
   float age = vInfo.z;
   float laneHalf = vInfo.w;
   bool isPatch = vDecal.z > 0.0;
@@ -415,7 +415,7 @@ vec3 rAlb; float rRough; float rMetal; vec3 rTn; vec2 rTnUv;
 void walkSurface() {
   float u = vWalk.x;
   float v = vWalk.y;
-  float seed = vWalk.z;
+  float seed = floor(vWalk.z * 256.0 + 0.5) / 256.0; // snapped: hashes of a raw varying flip per pixel
   float gumP = vWalk.w;
   vec2 wp = vRW.xz;
   float wu = fwidth(u);
@@ -458,7 +458,7 @@ void walkSurface() {
   float newer = max(step(0.86, ph2), vWalk2.w);
   alb = mix(alb, alb * 1.1, newer);
   float tar = step(0.975, rHash12(pkey + 3.0)) * (1.0 - newer);
-  alb = mix(alb, vec3(0.05, 0.05, 0.05) * (0.8 + 0.4 * nzC.b), tar);
+  alb = mix(alb, vec3(0.095, 0.093, 0.09) * (0.7 + 0.5 * nzC.b) * (0.75 + dat.g * 0.4), tar);
   rough = mix(rough, 0.92, tar);
   // hairline cracks across some panels
   float crk = step(0.8, ph) * rBand(du - (ph2 - 0.5) * 0.9 - (nzC.g - 0.5) * 0.4, 0.002, wu);
@@ -576,7 +576,7 @@ void paintSurface() {
   RSurf sf = rSampleSurf(wp, 0.0);
   float hgt = sf.dat.a;
   float style = vMark.z;
-  float seed = vMark.w;
+  float seed = floor(vMark.w * 256.0 + 0.5) / 256.0;
   float wear = vMark.y;
   float wheel = abs(vMark.x) < 50.0 ? exp(-rSq((abs(vMark.x) - 0.8) / 0.32)) : 0.0;
   float big = rN(wp * 0.13 + seed).b;

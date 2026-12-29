@@ -83,6 +83,8 @@ export function buildProps(net: RoadNetwork, collision: CollisionWorld, seed = 2
       if (n.dist < bestD) {
         bestD = n.dist;
         best = Math.max(e.halfL, e.halfR);
+        // off the centreline, the side asked about decides (parking on one side only)
+        if (Math.abs(n.lateral) > 1) best = n.lateral > 0 ? e.halfL : e.halfR;
       }
     }
     return best;
@@ -328,7 +330,7 @@ export function buildProps(net: RoadNetwork, collision: CollisionWorld, seed = 2
         furn.streetlight(p.x, p.z, p.heading + (side > 0 ? -1 : 1) * Math.PI * 0.5, p.y, k === 'highway');
       }
     }
-    if (k === 'residential' || (k === 'city' && edge.def.name.includes('Bathurst'))) {
+    if (k === 'residential' || (k === 'city' && /Bathurst|McCaul|Davenport/.test(edge.def.name))) {
       // wooden hydro poles with wires down one side
       const step = 34;
       let prev: THREE.Vector3[] | null = null;
