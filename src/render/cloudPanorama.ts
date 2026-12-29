@@ -181,6 +181,19 @@ void main() {
     acc *= far;
     trans = mix(1.0, trans, far);
   }
+  // Fair-weather cumulus over a hazy city never has cut-out edges or lilac
+  // bases: thin its fringe and lift its shade toward the sky's own white.
+  {
+    float a = 1.0 - trans;
+    float thin = a * mix(0.55, 0.9, smoothstep(0.25, 1.0, a));
+    vec3 cc = acc / max(a, 1e-3);
+    float cl = dot(cc, vec3(0.25, 0.6, 0.15));
+    cc = mix(cc, vec3(cl) * vec3(1.0, 1.0, 1.01), 0.7);
+    float white = dot(uSunLight, vec3(0.25, 0.6, 0.15)) * 0.105 + dot(zen, vec3(0.25, 0.6, 0.15)) * 0.9;
+    cc = mix(cc, vec3(white), 0.38);
+    acc = cc * thin;
+    trans = 1.0 - thin;
+  }
   // by night only the city lights the bases: a faint, low-contrast veil
   acc = mix(acc, acc * 0.55, uNightSky);
   trans = mix(trans, 0.45 + 0.55 * trans, uNightSky);

@@ -448,7 +448,7 @@ export function glassMaterial(): THREE.MeshPhysicalMaterial {
     roughness: 0.02,
     metalness: 0,
     transparent: true,
-    opacity: 0.6,
+    opacity: 0.8,
     side: THREE.DoubleSide,
     depthWrite: false,
     envMapIntensity: 1.25,

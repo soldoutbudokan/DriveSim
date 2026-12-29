@@ -300,7 +300,7 @@ vec3 roomColor(vec2 p, vec3 rd, vec4 room, float depth, float seed, float kind, 
     ceilC = r1 < 0.6 ? vec3(0.75) : vec3(0.04);
     lampC = vec3(1.0, 0.86, 0.7); lampL = 0.34;
   } else if (style == 2.0) {
-    wallC = r1 < 0.35 ? vec3(0.16, 0.09, 0.05) : (r1 < 0.6 ? vec3(0.06, 0.1, 0.08) : (r1 < 0.8 ? vec3(0.2, 0.06, 0.05) : vec3(0.42, 0.22, 0.14)));
+    wallC = r1 < 0.35 ? vec3(0.16, 0.09, 0.05) : (r1 < 0.6 ? vec3(0.06, 0.1, 0.08) : (r1 < 0.8 ? vec3(0.16, 0.08, 0.07) : vec3(0.36, 0.29, 0.23)));
     floorC = vec3(0.2, 0.19, 0.17); ceilC = vec3(0.05);
     lampC = vec3(1.0, 0.64, 0.34); lampL = 0.24;
   } else if (style == 3.0) {
@@ -444,11 +444,13 @@ vec3 roomColor(vec2 p, vec3 rd, vec4 room, float depth, float seed, float kind, 
       }
     }
   }
+  // most shops run neutral LEDs; only homes and a few bars stay tungsten
+  if (kind > 0.5) lampC = mix(lampC, vec3(1.0, 0.95, 0.88), 0.65);
   // daylight falls off away from the window; artificial light where lit.
   // Against a sunlit street the eye sees interiors much darker than at
   // night, so lamps read dimmer by day.
   float day = uInteriorDay * shade * (0.35 + 0.65 * exp(-h.z / 2.2));
-  float lamp = lit * lampL * mix(0.36, 0.8, uCityNight) * (0.6 + 0.4 * exp(-h.z / 3.5));
+  float lamp = lit * lampL * mix(0.2, 0.8, uCityNight) * (0.6 + 0.4 * exp(-h.z / 3.5));
   if (style < 6.0) {
     // rooms are never evenly lit: downlights scallop the walls, corners and the
     // foot of the wall fall into shade, the floor shows a pool under each lamp
@@ -690,7 +692,7 @@ CitySurf evalCity(vec2 uv, vec2 duvx, vec2 duvy, float fw, out vec2 dh) {
           float lstroke = letter * (1.0 - smoothstep(0.0, 0.18 + fw * 10.0, abs(abs(lx - 0.5) - 0.3))) * (sw / ew);
           vec3 cOut = ch12(vec2(seed, 33.0)) < 0.5 ? vec3(1.0, 0.06, 0.04) : vec3(0.08, 0.25, 1.0);
           vec3 cIn = ch12(vec2(seed, 34.0)) < 0.6 ? vec3(1.0, 0.06, 0.04) : vec3(1.0, 0.85, 0.2);
-          neon = (cOut * ring + cIn * lstroke * 0.8) * 9.0 * mix(0.6, 1.0, uCityNight);
+          neon = (cOut * ring + cIn * lstroke * 0.8) * mix(1.6, 9.0, uCityNight);
         }
         // vinyl on the glass: opening hours, a round logo, or a frosted band
         {
@@ -732,13 +734,16 @@ CitySurf evalCity(vec2 uv, vec2 duvx, vec2 duvy, float fw, out vec2 dh) {
     }
     float NdV = clamp(dot(N, V), 0.0, 1.0);
     float F = 0.04 + 0.96 * pow(clamp(1.0 - NdV, 0.0, 1.0), 5.0);
-    s.emit = inside * (1.0 - F) * 0.92 * (1.0 - paper) + neon * (1.0 - F * 0.5);
+    // From a sunlit street a window is mostly the street reflected: a pane
+    // sends back 8-15 % and the dim room behind it passes through two of them.
+    float seen = mix(shop ? 0.5 : 0.34, 0.95, uCityNight);
+    s.emit = inside * (1.0 - F) * seen * (1.0 - paper) + neon * (1.0 - F * 0.5) * mix(0.6, 1.0, uCityNight);
     // old panes are never perfectly flat or coplanar: tilt each one a little
     vec2 tilt = (vec2(ws, ws2) - 0.5) * 0.035 + vec2(0.0, 0.012 * sin(uv.x * 3.0 + ws * 6.0));
     dh = vec2(dot(tilt, duvx), dot(tilt, duvy));
-    s.f0 = vec3(0.045);
+    s.f0 = vec3(shop ? 0.095 : 0.135);
     // a little dirt / dust film on the glass
-    s.albedo = vec3(0.012) * (0.5 + cnoise(uv * 4.0));
+    s.albedo = vec3(0.022) * (0.4 + cnoise(uv * 4.0) + 0.8 * smoothstep(0.35, 0.0, uv.y));
     // paper behind the glass: lit by daylight through the pane (diffuse),
     // still under the glass's reflection
     s.albedo = mix(s.albedo, paperC * 0.8, paper);
@@ -868,6 +873,17 @@ CitySurf evalCity(vec2 uv, vec2 duvx, vec2 duvy, float fw, out vec2 dh) {
     dh = vec2(fract((uv.y + duvx.y) / 0.143) - fy, fract((uv.y + duvy.y) / 0.143) - fy);
     dh = abs(dh.x) + abs(dh.y) > 0.9 ? vec2(0.0) : dh * -0.006 * detail;
     s.rough = 0.94;
+  }
+  if (s.glass < 0.5 && type != 16 && type != 17) {
+    // Twenty winters of road film: paint and fired clay lose their chroma,
+    // darken unevenly, and run dark below every ledge the rain finds.
+    float luma = dot(s.albedo, vec3(0.3, 0.59, 0.11));
+    float film = cfbm(vec2((wp.x + wp.z) * 0.55 + seed * 3.0, wp.y * 0.5));
+    float run = cnoise(vec2((wp.x - wp.z) * 4.1 + seed, wp.y * 0.22)) * cnoise(vec2((wp.x + wp.z) * 0.8, wp.y * 0.4 + seed));
+    float sat = type == 11 ? 0.86 : 0.74 - 0.16 * film;
+    s.albedo = mix(vec3(luma) * vec3(1.03, 1.0, 0.95), s.albedo, sat);
+    s.albedo *= (0.74 + 0.4 * film) * (1.0 - 0.3 * smoothstep(0.32, 0.62, run));
+    s.rough = min(1.0, s.rough + 0.1 * film);
   }
   // grime at grade and a damp band at the foot of walls
   float foot = 1.0 - smoothstep(0.0, 0.7, wp.y);

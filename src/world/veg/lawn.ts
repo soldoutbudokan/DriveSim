@@ -288,7 +288,7 @@ const FRAG_MAP = /* glsl */ `
   float worn = smoothstep( 0.0, 0.09, nz.a - ( 0.8 - uLawnAmt.z * 0.3 ) + ( tl - 0.25 ) * 0.25 + ( nz2.b - 0.5 ) * 0.12 );
   g = mix( g, uLawnDirt * ( 0.85 + 0.3 * nz2.b ), worn * ( uLawnAmt.z > 0.0 ? 1.0 : 0.0 ) );
   // cool-season turf reads greyer and darker than its blades: self-shadowing between them
-  g = mix( vec3( dot( g, vec3( 0.3, 0.59, 0.11 ) ) ), g, 0.8 ) * vec3( 0.84, 0.8, 0.8 );
+  g = mix( vec3( dot( g, vec3( 0.3, 0.59, 0.11 ) ) ), g, 0.62 ) * vec3( 0.86, 0.78, 0.76 );
   diffuseColor.rgb *= g;
 }
 `;

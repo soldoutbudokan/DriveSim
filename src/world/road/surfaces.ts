@@ -215,10 +215,10 @@ export function createRoadMaterials(): RoadMaterials {
 
   // sidewalks + curbs
   // aged walk concrete (#B5B1A9 new → ~#A9A59D after years of grime)
-  materials.set('walk', walkMat('walk', broom, 0, lin(0xaaa69e).divide(lin(0xb5b1a8))));
-  materials.set('paverRed', walkMat('paverRed', smooth, 1, lin(0x8a4a3a), lin(0x74463a)));
+  materials.set('walk', walkMat('walk', broom, 0, lin(0x99958d).divide(lin(0xb5b1a8))));
+  materials.set('paverRed', walkMat('paverRed', smooth, 1, lin(0x755044), lin(0x634940)));
   materials.set('paverCharcoal', walkMat('paverCharcoal', smooth, 1, lin(0x4a4846), lin(0x5a5753)));
-  materials.set('curb', walkMat('curb', smooth, 3, lin(0xada9a1).divide(lin(0xb5b1a8))));
+  materials.set('curb', walkMat('curb', smooth, 3, lin(0xa09c94).divide(lin(0xb5b1a8))));
 
   // soft ground (matches the district ground plane's grass set)
   const grass = lawnMaterial({ wear: 0.45 });

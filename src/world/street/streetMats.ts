@@ -93,7 +93,7 @@ export function streetMaterials(): Map<string, THREE.Material> {
   m.set('csf', std(0x8a8f94, 0.42, 0.6, { roughnessMap: gr }));
   m.set('csfDark', std(0x50555a, 0.55, 0.15));
   m.set('benchWood', std(0xffffff, 0.8, 0, { map: slatWoodTex() }));
-  m.set('glass', new THREE.MeshPhysicalMaterial({ color: 0xd4dfe2, roughness: 0.06, metalness: 0, transparent: true, opacity: 0.2, envMapIntensity: 1.6, side: THREE.DoubleSide, depthWrite: false }));
+  m.set('glass', new THREE.MeshPhysicalMaterial({ color: 0x26302f, roughness: 0.06, metalness: 0, transparent: true, opacity: 0.16, envMapIntensity: 1.6, side: THREE.DoubleSide, depthWrite: false }));
   const frit = new THREE.MeshStandardMaterial({ color: 0xffffff, map: fritTex(), transparent: true, alphaTest: 0.35, roughness: 0.6, side: THREE.DoubleSide });
   m.set('frit', frit);
   m.set('rubber', std(0x1b1b1c, 0.88, 0));

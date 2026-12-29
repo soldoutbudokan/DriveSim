@@ -159,7 +159,9 @@ const LEAF_MAP = /* glsl */ `
   vec3 leaf = mix( green, aut, turn );
   leaf = mix( leaf, uLeafUnder, clamp( ld.b, 0.0, 1.0 ) * uUnderAmt );
   vec3 col = mix( leaf, uTwig, twig ) * ( 0.35 + lum * 0.95 );
-  col *= 1.0 + vVegTree.x * 0.1 + ( cardR - 0.5 ) * 0.16;
+  col *= 1.0 + vVegTree.x * 0.14 + ( cardR - 0.5 ) * 0.3;
+  // city leaves by midsummer: dusty, waxy, olive rather than fresh green
+  col = mix( vec3( dot( col, vec3( 0.3, 0.59, 0.11 ) ) ) * vec3( 1.06, 1.0, 0.72 ), col, 0.76 ) * 0.86;
   diffuseColor.rgb *= col;
   // cards seen edge-on would smear into streaks: erode them away instead
   vec3 fn = normalize( cross( dFdx( vViewPosition ), dFdy( vViewPosition ) ) );
@@ -191,23 +193,23 @@ const LEAF_FUNCS = /* glsl */ `
 void vegTranslucency( const in IncidentLight dl, const in vec3 n, const in vec3 v, const in vec3 albedo, inout ReflectedLight rl ) {
   float back = pow( saturate( dot( v, - dl.direction ) ), 3.0 );
   float wrap = saturate( - dot( n, dl.direction ) * 0.6 + 0.45 );
-  rl.directDiffuse += dl.color * albedo * uTransmit * uTransAmt * ( back * 1.8 + 0.28 ) * wrap * vegTrans * ( 0.4 + 0.6 * vVegLeaf.w );
+  rl.directDiffuse += dl.color * albedo * uTransmit * uTransAmt * ( back * 1.5 + 0.16 ) * wrap * vegTrans * ( 0.4 + 0.6 * vVegLeaf.w );
 }
 `;
 
 const LEAF_AO = /* glsl */ `
 {
   float fao = vVegLeaf.w;
-  float aoI = 0.42 + 0.58 * sqrt( fao );
+  float aoI = 0.26 + 0.74 * sqrt( fao );
   // inside the crown the 'sky' is mostly lit leaves: shift the ambient from blue to leaf-green
-  reflectedLight.indirectDiffuse *= aoI * mix( vec3( 0.82, 1.0, 0.62 ), vec3( 1.0 ), fao );
+  reflectedLight.indirectDiffuse *= aoI * mix( vec3( 0.86, 0.95, 0.66 ), vec3( 1.0 ), fao );
   reflectedLight.indirectSpecular *= aoI * aoI;
   reflectedLight.directDiffuse *= 0.7 + 0.3 * smoothstep( 0.05, 0.6, fao );
   reflectedLight.directSpecular *= 0.45 * fao;
 #if NUM_DIR_LIGHTS > 0
   // sunlight scattered down through the canopy (unshadowed, green-shifted):
   // keeps shaded lower foliage olive rather than black
-  reflectedLight.indirectDiffuse += directionalLights[ 0 ].color * diffuseColor.rgb * uTransmit * ( 0.035 + 0.05 * uTransAmt ) * ( 0.35 + 0.65 * fao ) * vegTrans;
+  reflectedLight.indirectDiffuse += directionalLights[ 0 ].color * diffuseColor.rgb * uTransmit * ( 0.02 + 0.03 * uTransAmt ) * ( 0.35 + 0.65 * fao ) * vegTrans;
 #endif
 }
 `;

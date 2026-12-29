@@ -179,6 +179,9 @@ void main() {
   vec3 haze = hazeColor(d);
   vec3 col = mix(haze, sky, smoothstep(-0.005, 0.045, y));
   if (y < 0.0) col = mix(haze, uGround, smoothstep(-0.01, -0.25, y));
+  // the dome is only ever seen below the horizon through hairline seams
+  // between meshes: keep those as dark as the joint they look like
+  if (uEnvPass < 0.5) col *= 1.0 - 0.9 * smoothstep(-0.02, -0.05, y);
 
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>

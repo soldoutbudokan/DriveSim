@@ -48,7 +48,7 @@ void main() {
   for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) {
     vec2 uv = (vec2(float(x), float(y)) + 0.5) / 16.0;
     // centre-weighted, favouring the road and street walls over the sky
-    float k = exp(-3.0 * (uv.x - 0.5) * (uv.x - 0.5)) * (1.15 - 0.75 * smoothstep(0.5, 0.95, uv.y));
+    float k = exp(-3.0 * (uv.x - 0.5) * (uv.x - 0.5)) * (1.1 - 0.98 * smoothstep(0.46, 0.72, uv.y));
     s += texture2D(tLum, uv).r * k;
     w += k;
   }
@@ -82,7 +82,7 @@ export class ExposureMeter {
         uBlend: { value: 1 },
         uKey: { value: 0.2 },
         // under-correct: shade should still look like shade, night like night
-        uStrength: { value: 0.62 },
+        uStrength: { value: 0.78 },
         uRange: { value: new THREE.Vector2(0.55, 4.2) },
       },
     });
@@ -98,6 +98,11 @@ export class ExposureMeter {
   /** Highest gain the meter may apply: lower at night, so night stays night. */
   set maxGain(v: number) {
     (this.adapt.uniforms.uRange.value as THREE.Vector2).y = v;
+  }
+
+  /** Middle grey the street is exposed to: lower at night, so night looks like night. */
+  set key(v: number) {
+    this.adapt.uniforms.uKey.value = v;
   }
 
   update(renderer: THREE.WebGLRenderer, src: THREE.Texture, dt: number): THREE.Texture {

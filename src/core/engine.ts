@@ -208,7 +208,7 @@ export class Engine {
     this.sky.update(0, this.scene, this.sun, this.moon, this.hemi, 0, 0);
     this.skyDome.update(0, 0, 0, 0, this.sky, this.sky.sunPos, this.sky.moonPos, this.sky.palette.fog, this.renderer);
     this.scene.environment = this.skyDome.refreshEnvironment(this.renderer, this.sky, true);
-    this.scene.environmentIntensity = 1.0;
+    this.scene.environmentIntensity = 1.25;
     this.syncAtmosphere();
 
     this.weather = new WeatherSystem(this.scene);
@@ -318,8 +318,8 @@ export class Engine {
       o.castShadow = true;
     });
     // real spotlights for night driving
-    this.headlightL = new THREE.SpotLight(0xfff3d0, 0, 60, 0.42, 0.45, 1.2);
-    this.headlightR = new THREE.SpotLight(0xfff3d0, 0, 60, 0.42, 0.45, 1.2);
+    this.headlightL = new THREE.SpotLight(0xfff3d0, 0, 60, 0.5, 0.95, 1.2);
+    this.headlightR = new THREE.SpotLight(0xfff3d0, 0, 60, 0.5, 0.95, 1.2);
     this.headlightRig.clear();
     this.scene.add(this.headlightRig);
     for (const [light, side] of [
@@ -328,7 +328,7 @@ export class Engine {
     ]) {
       light.position.set(side, 0.7, this.vehicle.p.length / 2 - 0.1);
       const target = new THREE.Object3D();
-      target.position.set(side * 0.5, 0.15, 14);
+      target.position.set(side * 0.7, 0.2, 30);
       this.headlightRig.add(target);
       light.target = target;
       this.headlightRig.add(light);
@@ -615,7 +615,7 @@ export class Engine {
         this.world.setCityProbe?.(probeOn);
         this.probeWasOn = probeOn;
       }
-      this.scene.environmentIntensity = 1.0;
+      this.scene.environmentIntensity = 1.25;
       updateLod(cp);
       this.world.viewFrom?.(cp.x, cp.z);
       this.world.setNight?.(this.sky.nightFactor);
@@ -624,6 +624,7 @@ export class Engine {
       this.weatherMu = this.weather.gripMul;
       this.weatherDrag = this.weather.kind === 'snow' ? 60 : 0;
       if (this.simulate && this.autoHeadlights && this.sky.nightFactor > 0.55 && this.prevNight <= 0.55) this.headlights = true;
+      if (this.simulate && this.autoHeadlights && this.sky.nightFactor < 0.35 && this.prevNight >= 0.35) this.headlights = false;
       this.prevNight = this.sky.nightFactor;
 
       this.hooks.tick?.(dt);
@@ -666,7 +667,7 @@ export class Engine {
       v.gLat * 9.81,
       v.gLong * 9.81,
     );
-    const beam = this.headlights ? 90 : 0;
+    const beam = this.headlights ? 60 : 0;
     this.headlightL.intensity = beam;
     this.headlightR.intensity = beam;
 
@@ -797,8 +798,9 @@ export class Engine {
     if (this.post) {
       this.post.exposure = this.exposure;
       this.post.toneMap = this.toneMap;
-      this.post.meter.maxGain = 4.2 - 2.5 * this.sky.nightFactor;
-      this.post.setLocal(0.34 - 0.2 * this.sky.nightFactor, 0.24);
+      this.post.meter.key = 0.2 - 0.12 * this.sky.nightFactor;
+      this.post.meter.maxGain = 7 - 5.3 * this.sky.nightFactor;
+      this.post.setLocal(0.36 - 0.22 * this.sky.nightFactor, 0.24);
       this.post.render(this.renderer, this.camera.camera, dt);
     } else {
       this.renderer.render(this.scene, this.camera.camera);

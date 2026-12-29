@@ -215,15 +215,16 @@ export class SunShadows {
 
   /** Fit the shadow cameras that are due this frame; call once per frame before rendering. */
   update(camera: THREE.PerspectiveCamera, sunDir: THREE.Vector3): void {
+    this.view = camera;
+    camera.layers.disable(SHADOW_LAYER);
     // the number of casting lights is baked into every lit program, so at
     // night the lights stay on the list and their maps are simply left alone
-    if (this.lights[0].intensity <= 0.05) {
+    // (but each must exist once: a program with an unbound shadow map draws nothing)
+    if (this.lights[0].intensity <= 0.05 && this.lights.every((l) => l.shadow.map)) {
       this.stale = true;
       return;
     }
     this.frame++;
-    this.view = camera;
-    camera.layers.disable(SHADOW_LAYER);
     camera.getWorldDirection(this.fwd);
     const force = this.stale || camera.position.distanceToSquared(this.lastCam) > 400 || sunDir.distanceToSquared(this.lastSun) > 1e-5;
     this.lastCam.copy(camera.position);
