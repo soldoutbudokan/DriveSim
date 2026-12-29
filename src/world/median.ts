@@ -84,7 +84,7 @@ export function buildMedians(net: RoadNetwork, group: THREE.Group, collision: Co
   for (let i = 0; i < 512 * 512; i++) {
     const y = Math.floor(i / 512);
     const joint = y < 4 ? 0.45 : 1;
-    const v = (128 + (rng() - 0.5) * 46 + 9 * Math.sin(i * 0.013) * Math.sin(y * 0.021)) * joint;
+    const v = (128 + (rng() - 0.5) * 46 + 4 * Math.sin(((i % 512) * Math.PI) / 128 + 2 * Math.sin((y * Math.PI) / 256)) * Math.sin((y * Math.PI) / 128)) * joint;
     img.data.set([v * 1.02, v, v * 0.965, 255], i * 4);
   }
   g.putImageData(img, 0, 0);

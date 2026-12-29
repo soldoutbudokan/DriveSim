@@ -217,11 +217,10 @@ interface Sculpt {
   tint: RGB;
 }
 
-/** Displace, colour and box-project UVs for a template geometry in place. */
-function sculpt(geo: THREE.BufferGeometry, s: Sculpt, wx: number, wz: number): void {
+/** Displace, colour and box-project UVs for a template geometry (returns it unindexed). */
+function sculpt(geo: THREE.BufferGeometry, s: Sculpt, wx: number, wz: number): THREE.BufferGeometry {
   const pos = geo.getAttribute('position') as THREE.BufferAttribute;
   const n = pos.count;
-  const uv = new Float32Array(n * 2);
   const colr = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) {
     P.fromBufferAttribute(pos, i);
@@ -235,23 +234,41 @@ function sculpt(geo: THREE.BufferGeometry, s: Sculpt, wx: number, wz: number): v
     const disp = D.y < -0.9 ? 0 : lump * s.amp * (top ? 0.6 : 1);
     Q.addScaledVector(D, disp);
     pos.setXYZ(i, Q.x, Q.y, Q.z);
-    // box projection in metres (world-offset so neighbours don't match)
-    const ax = Math.abs(D.x);
-    const ay = Math.abs(D.y);
-    const az = Math.abs(D.z);
-    if (ay > ax && ay > az) uv.set([Q.x + wx, Q.z + wz], i * 2);
-    else if (az > ax) uv.set([Q.x + wx, Q.y], i * 2);
-    else uv.set([Q.z + wz, Q.y], i * 2);
     // darker toward the leggy base and in the hollows, brighter on top
     const h01 = Math.max(0, Math.min(1, Q.y / s.height));
     const ao = (0.42 + 0.58 * Math.pow(h01, 0.7)) * (0.86 + 0.14 * (lump * 0.5 + 0.5)) * (D.y > 0.5 ? 1.08 : 1);
     const patch = 0.92 + 0.16 * (noise3(fx * 0.4, fy * 0.4, fz * 0.4, s.seed + 7) * 0.5 + 0.5);
     colr.set([s.tint[0] * ao * patch, s.tint[1] * ao * patch, s.tint[2] * ao * patch], i * 3);
   }
-  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   geo.setAttribute('color', new THREE.BufferAttribute(colr, 3));
   geo.deleteAttribute('normal');
+  geo.deleteAttribute('uv');
   geo.computeVertexNormals();
+  // box projection in metres, one axis per triangle: choosing it per vertex
+  // smears the texture into flat green wherever a triangle spans two axes
+  const out = geo.index ? geo.toNonIndexed() : geo;
+  const op = out.getAttribute('position') as THREE.BufferAttribute;
+  const uv = new Float32Array(op.count * 2);
+  const ox = wx % 8;
+  const oz = wz % 8;
+  for (let i = 0; i < op.count; i += 3) {
+    P.fromBufferAttribute(op, i);
+    Q.fromBufferAttribute(op, i + 1).sub(P);
+    D.fromBufferAttribute(op, i + 2).sub(P).cross(Q);
+    const ax = Math.abs(D.x);
+    const ay = Math.abs(D.y);
+    const az = Math.abs(D.z);
+    for (let k = i; k < i + 3; k++) {
+      const x = op.getX(k) + ox;
+      const y = op.getY(k);
+      const z = op.getZ(k) + oz;
+      if (ay > ax && ay > az) uv.set([x, z], k * 2);
+      else if (az > ax) uv.set([x, y], k * 2);
+      else uv.set([z, y], k * 2);
+    }
+  }
+  out.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  return out;
 }
 
 /** Sprig cards poking out of the sculpted surface (top and upper sides). */
@@ -346,10 +363,10 @@ function hedgeGeometry(h: HedgeSpot, rng: () => number, kind: Shrub): { core: TH
       else out.set(px, p.y, pz);
     },
   };
-  sculpt(box, s, h.x, h.z);
+  const core = sculpt(box, s, h.x, h.z);
   const area = L * Dp + L * H * 0.8;
-  const fringe = sprigs(box, Math.round(area * 6), rng, H * 0.82);
-  return { core: box, fringe };
+  const fringe = sprigs(core, Math.round(area * 6), rng, H * 0.82);
+  return { core, fringe };
 }
 
 function bushGeometry(b: BushSpot, rng: () => number, kind: Shrub): { core: THREE.BufferGeometry; fringe: THREE.BufferGeometry | null } {
@@ -375,9 +392,9 @@ function bushGeometry(b: BushSpot, rng: () => number, kind: Shrub): { core: THRE
       if (p.y < -0.6) dir.set(0, -1, 0);
     },
   };
-  sculpt(ball, s, b.x, b.z);
-  const fringe = sprigs(ball, Math.round(R * R * 75 + 10), rng, H * 0.08);
-  return { core: ball, fringe };
+  const core = sculpt(ball, s, b.x, b.z);
+  const fringe = sprigs(core, Math.round(R * R * 130 + 14), rng, H * 0.08);
+  return { core, fringe };
 }
 
 /* ------------------------------------------------------------------ */
