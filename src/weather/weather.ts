@@ -89,10 +89,17 @@ export class WeatherSystem {
       this.snowPhase[i] = Math.random() * Math.PI * 2;
     }
     snowGeo.setAttribute('position', new THREE.BufferAttribute(sp, 3));
-    this.snow = new THREE.Points(
-      snowGeo,
-      new THREE.PointsMaterial({ color: 0xf4f8fc, size: 0.085, map: flakeSprite(), transparent: true, opacity: 0.0, depthWrite: false, alphaTest: 0.05 }),
-    );
+    const flakes = new THREE.PointsMaterial({ color: 0xf4f8fc, size: 0.085, map: flakeSprite(), transparent: true, opacity: 0.0, depthWrite: false });
+    // a flake right by the lens is a faint blur, never a snowball
+    flakes.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying float vNear;')
+        .replace('#include <fog_vertex>', '#include <fog_vertex>\n  gl_PointSize = min( gl_PointSize, scale * size * 0.22 );\n  vNear = smoothstep( 0.8, 5.0, - mvPosition.z );');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying float vNear;')
+        .replace('#include <opaque_fragment>', 'diffuseColor.a *= 0.15 + 0.85 * vNear;\n#include <opaque_fragment>');
+    };
+    this.snow = new THREE.Points(snowGeo, flakes);
     this.snow.frustumCulled = false;
     scene.add(this.snow);
   }

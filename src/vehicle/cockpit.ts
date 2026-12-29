@@ -599,14 +599,9 @@ export class Cockpit {
       add(liner, bar([s * 0.79, 0.93, -1.42], [s * 0.6, 1.33, -0.86], 0.05, 0.12, 16));
       // front quarter "sail" and mirror
       add(black, place(rbox(0.012, 0.09, 0.1, 0.004), s * 0.812, 1.0, 0.905));
-      // front half of a rounded shell, open to a black bezel around the glass
-      const housing = new THREE.SphereGeometry(1, 36, 24);
-      const hp = housing.getAttribute('position') as THREE.BufferAttribute;
-      const sq = (v: number): number => Math.sign(v) * Math.pow(Math.abs(v), 0.72);
-      for (let i = 0; i < hp.count; i++) hp.setXYZ(i, sq(hp.getX(i)) * 0.108, sq(hp.getY(i)) * 0.07, Math.max(-0.018, hp.getZ(i) * 0.085));
-      housing.computeVertexNormals();
-      add(paintMat, place(housing, s * 0.99, 1.03, 0.86, 0, s * 0.3));
-      add(black, bar([s * 0.82, 0.985, 0.88], [s * 0.93, 1.0, 0.875], 0.02, 0.014, 12));
+      // the car body already carries the mirror housing: close its open face with a black bezel
+      add(black, place(roundedPlane(0.204, 0.124, 0.05), s * 0.966, 1.063, 0.7848, 0, Math.PI));
+      add(black, bar([s * 0.82, 0.985, 0.88], [s * 0.93, 1.02, 0.85], 0.02, 0.014, 12));
       // seats: front pair
       add(seat, place(rbox(0.5, 0.15, 0.52, 0.06, 5), s * 0.37, 0.4, 0.0, -0.1), place(rbox(0.48, 0.62, 0.14, 0.06, 5), s * 0.37, 0.75, -0.36, -0.22), place(rbox(0.24, 0.17, 0.09, 0.04, 5), s * 0.37, 1.14, -0.47, -0.15));
     }
@@ -649,13 +644,13 @@ export class Cockpit {
     mir.add(face);
     g.add(mir);
     add(black, bar([0, 1.3, 0.335], [0, 1.325, 0.31], 0.008, 0.008, 10), place(rbox(0.05, 0.026, 0.04, 0.01), 0, 1.322, 0.31, 0.45));
-    const lm = new THREE.Mesh(flipU(roundedPlane(0.188, 0.118, 0.042)), mirrorMat(this.sideRT));
-    lm.position.set(0.9843, 1.03, 0.8405);
-    lm.rotation.set(0, Math.PI + 0.3, 0);
+    const lm = new THREE.Mesh(flipU(roundedPlane(0.19, 0.11, 0.042)), mirrorMat(this.sideRT));
+    lm.position.set(0.966, 1.063, 0.7835); // flush with the open face of the housing
+    lm.rotation.set(0, Math.PI, 0);
     g.add(lm);
-    const rm = new THREE.Mesh(roundedPlane(0.188, 0.118, 0.042), std(0xc8ced4, 0.03, 1));
-    rm.position.set(-0.9843, 1.03, 0.8405);
-    rm.rotation.set(0, Math.PI - 0.3, 0);
+    const rm = new THREE.Mesh(roundedPlane(0.19, 0.11, 0.042), std(0xc8ced4, 0.03, 1));
+    rm.position.set(-0.966, 1.063, 0.7835);
+    rm.rotation.set(0, Math.PI, 0);
     g.add(rm);
 
     /* windshield: local plane, origin at the cowl centre, y up the glass */
