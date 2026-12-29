@@ -12,13 +12,40 @@ describe('laptop graphics budgets', () => {
     return out;
   };
 
+  /** A machine whose frame rate depends on what it is asked to draw. */
+  const drive = (q: AutoQuality, rate: (q: AutoQuality) => number, seconds: number) => {
+    const out = [];
+    for (let t = 0; t < seconds; ) {
+      const fps = rate(q);
+      const c = q.evaluate(1 / fps, fps);
+      if (c) out.push(c);
+      t += 1 / fps;
+    }
+    return out;
+  };
+  /** Held back by its graphics chip: every pixel counts, and the low tier is lighter still. */
+  const weakGpu = (q: AutoQuality): number => (q.current === 'low' ? 40 : 20) / q.scale ** 2;
+
   it('lowers resolution before it touches the tier', () => {
     const q = new AutoQuality();
     expect(q.current).toBe('medium');
     expect(TIERS[q.current].bloom).toBe(false);
-    const changes = run(q, 25, 30);
+    const changes = drive(q, weakGpu, 24);
     expect(changes.slice(0, SCALES.length - 1).map((c) => [c.tier, c.scale, c.tierChanged])).toEqual(SCALES.slice(1).map((s) => ['medium', s, false]));
     expect(changes[SCALES.length - 1]).toEqual({ tier: 'low', scale: 1, tierChanged: true });
+  });
+
+  it('takes back drops that do not help, and leaves the picture alone after that', () => {
+    const q = new AutoQuality();
+    const changes = drive(q, () => 24, 120);
+    expect(changes.map((c) => [c.tier, c.scale])).toEqual([
+      ['medium', SCALES[1]],
+      ['medium', 1],
+      ['low', 1],
+      ['medium', 1],
+    ]);
+    expect(q.current).toBe('medium');
+    expect(q.scale).toBe(1);
   });
 
   it('ignores loading hitches and the first seconds of a drive', () => {
@@ -33,7 +60,7 @@ describe('laptop graphics budgets', () => {
     const up = new AutoQuality();
     expect(run(up, 60, 60).map((c) => c.tier)).toEqual(['high']);
     const down = new AutoQuality();
-    run(down, 25, 21);
+    drive(down, weakGpu, 21);
     expect(down.current).toBe('low');
     run(down, 60, 120);
     expect(down.current).toBe('low');

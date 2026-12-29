@@ -26,6 +26,8 @@ interface Entry {
   count: Uint32Array;
   /** Index count last applied. */
   shown: number;
+  /** Where the count goes instead of the mesh, once it has been fused with others (tileFuse.ts). */
+  apply?: (n: number) => void;
 }
 
 const entries = new Set<Entry>();
@@ -52,6 +54,15 @@ export function unregisterLod(mesh: THREE.Mesh): void {
   for (const e of entries) if (e.mesh === mesh) entries.delete(e);
 }
 
+/** Send a registered mesh's index count somewhere else from now on. */
+export function takeLod(mesh: THREE.Mesh, apply: (n: number) => void): void {
+  for (const e of entries)
+    if (e.mesh === mesh) {
+      e.apply = apply;
+      e.shown = -1;
+    }
+}
+
 export function updateLod(p: THREE.Vector3): void {
   for (const e of entries) {
     const d = e.box.distanceToPoint(p) / bias;
@@ -66,6 +77,10 @@ export function updateLod(p: THREE.Vector3): void {
     const n = lo ? e.count[lo - 1] : 0;
     if (n === e.shown) continue;
     e.shown = n;
+    if (e.apply) {
+      e.apply(n);
+      continue;
+    }
     e.mesh.visible = n > 0;
     e.mesh.geometry.setDrawRange(0, n);
   }

@@ -1,12 +1,17 @@
 /**
- * TreeField: every tree in the world as instances of a few dozen generated
- * variants (species × size class × 3 seeds), drawn as InstancedMeshes per
- * variant and LOD with per-instance rotation, scale, lean, tint, autumn
- * amount and foliage density so no two street trees look cloned.
+ * TreeField: every tree in the world as a few dozen generated variants
+ * (species × size class × 3 seeds) with per-tree rotation, scale, lean, tint,
+ * autumn amount and foliage density so no two street trees look cloned.
+ *
+ * Trees inside ~250 m are multi-draw batches: the geometry of all variants
+ * and levels sits in shared buffers and one call draws every crown, whatever
+ * its species, level or seed. (One instanced mesh per variant and level cost
+ * 500 draw calls a frame, more than the rest of the street together.) Past
+ * that the last level is one instanced mesh per species.
  *
  * LOD selection runs on the CPU in `update(camera)` — the renderer calls it
  * (THREE.LOD contract) during scene projection, before any buffers upload,
- * so instance sets, counts and shadow pass stay consistent within a frame.
+ * so draw lists and shadow pass stay consistent within a frame.
  * Re-selection only happens after the camera has moved a few metres; the
  * shader-side morph bands are wider than that step so swaps never pop.
  */
@@ -14,8 +19,8 @@
 import { sceneClock } from '../../core/clock';
 import * as THREE from 'three';
 import { LOD_KEEP, type TreeGeometry } from './treeMesh';
-import { LOD_BANDS, speciesMaterials, vegUniforms } from './foliage';
-import type { SpeciesId } from './species';
+import { batchMaterials, LOD_BANDS, SPECIES_IDS, speciesMaterials, vegUniforms, type BarkKind } from './foliage';
+import { SIZE_CLASSES, SPECIES, type SpeciesId } from './species';
 import { variantPool } from './variant';
 import { SHADOW_LAYER } from '../../render/sunShadows';
 
@@ -36,24 +41,99 @@ export interface TreeInstance {
   seed: number;
 }
 
-interface LodMeshes {
-  bark: THREE.InstancedMesh;
-  leaves: THREE.InstancedMesh;
-  tree: THREE.InstancedBufferAttribute;
-}
+/** The level drawn instanced; everything finer is batched. */
+const FAR = LOD_KEEP.length - 1;
 
-interface VariantSlot {
+/** First index and index count of one part at one level. */
+type Range = [number, number];
+
+interface Slot {
   species: SpeciesId;
+  sp: number;
   sizeClass: number;
   v: number;
-  /** Null until the worker delivers it. */
-  geo: TreeGeometry | null;
-  lods: LodMeshes[];
-  /** Shadow-only copies, one per entry of SHADOWS (undefined where the family's first seed holds it). */
-  shadow: Array<LodMeshes | undefined>;
   items: TreeInstance[];
-  matrices: Float32Array;
-  params: Float32Array;
+  /** Index of the first item in the field's matrix texture. */
+  base: number;
+  page: Page | null;
+  /** Per batched level: index ranges in the page's buffers. */
+  leaves: Range[];
+  bark: Range[];
+  requested: TreeGeometry | null;
+}
+
+/**
+ * A mesh the renderer draws with one multi-draw call per frame, through its
+ * BatchedMesh path but with the draw list written by TreeField.select().
+ */
+class TreeBatch extends THREE.Mesh {
+  readonly isBatchedMesh = true;
+  readonly _matricesTexture: THREE.DataTexture;
+  readonly _indirectTexture: THREE.DataTexture;
+  readonly _colorsTexture = null;
+  readonly colorTexture = null;
+  readonly _multiDrawStarts: Int32Array;
+  readonly _multiDrawCounts: Int32Array;
+  _multiDrawCount = 0;
+  private readonly ids: Uint32Array;
+  all = 0;
+  /** Draws in front of the player's camera come first. */
+  front = 0;
+
+  constructor(geo: THREE.BufferGeometry, mat: THREE.Material, matrices: THREE.DataTexture, cap: number) {
+    super(geo, mat);
+    this._matricesTexture = matrices;
+    const size = Math.max(4, Math.ceil(Math.sqrt(cap)));
+    this.ids = new Uint32Array(size * size);
+    this._indirectTexture = new THREE.DataTexture(this.ids, size, size, THREE.RedIntegerFormat, THREE.UnsignedIntType);
+    this._multiDrawStarts = new Int32Array(cap);
+    this._multiDrawCounts = new Int32Array(cap);
+    this.frustumCulled = false;
+    this.receiveShadow = true;
+    // the player's camera draws only the trees in front of it; mirrors and
+    // reflection captures still get every one
+    this.onBeforeRender = (_r, _s, cam) => {
+      this._multiDrawCount = cam === TreeField.viewer ? this.front : this.all;
+    };
+    this.onAfterRender = () => {
+      this._multiDrawCount = this.all;
+    };
+  }
+
+  begin(): void {
+    this.all = this.front = 0;
+  }
+  put(r: Range, id: number, front: boolean): void {
+    const k = this.all;
+    if (k >= this._multiDrawStarts.length || r[1] === 0) return;
+    this._multiDrawStarts[k] = r[0] * 4; // byte offset into 32-bit indices
+    this._multiDrawCounts[k] = r[1];
+    this.ids[k] = id;
+    this.all = k + 1;
+    if (front) this.front = k + 1;
+  }
+  end(): void {
+    this._multiDrawCount = this.all;
+    this.visible = this.all > 0;
+    if (this.all) this._indirectTexture.needsUpdate = true;
+  }
+}
+
+/** Variants that arrived together, in one pair of buffers. */
+interface Page {
+  leaves: TreeBatch;
+  bark: Map<BarkKind, TreeBatch>;
+  /** Shadow-only lists, one per entry of SHADOWS that is batched. */
+  shadow: Array<{ leaves: TreeBatch; bark: TreeBatch }>;
+}
+
+/** Everything past the batched levels: one instanced mesh pair per species. */
+interface FarSet {
+  slot: Slot;
+  bark: THREE.InstancedMesh | null;
+  leaves: THREE.InstancedMesh | null;
+  shadow: THREE.InstancedMesh | null;
+  cap: number;
 }
 
 /** Generated geometry for one variant (cached across fields; built on this thread). */
@@ -71,15 +151,52 @@ function shallow(g: THREE.BufferGeometry): THREE.BufferGeometry {
   return o;
 }
 
-/**
- * What each shadow cascade draws: a tree's own crown where its shadow is seen
- * up close; further out, seeds of a species and size share one shape.
- */
+/** Concatenate geometries (same attributes) and report each one's index range. */
+function pack(parts: THREE.BufferGeometry[]): { geo: THREE.BufferGeometry; ranges: Range[] } {
+  const geo = new THREE.BufferGeometry();
+  let verts = 0;
+  let count = 0;
+  for (const p of parts) {
+    verts += p.getAttribute('position').count;
+    count += p.index!.count;
+  }
+  for (const name of Object.keys(parts[0].attributes)) {
+    const a0 = parts[0].getAttribute(name) as THREE.BufferAttribute;
+    // normals keep 8 bits: a quarter of the memory, and crowns are soft anyway
+    const small = name === 'normal';
+    const size = small ? 4 : a0.itemSize;
+    const arr = small ? new Int8Array(verts * 4) : a0.array instanceof Uint8Array ? new Uint8Array(verts * size) : new Float32Array(verts * size);
+    let o = 0;
+    for (const p of parts) {
+      const a = p.getAttribute(name) as THREE.BufferAttribute;
+      if (small) for (let i = 0; i < a.count; i++) for (let k = 0; k < 3; k++) arr[o + i * 4 + k] = Math.round((a.array[i * 3 + k] as number) * 127);
+      else arr.set(a.array as Float32Array, o);
+      o += a.count * size;
+    }
+    geo.setAttribute(name, new THREE.BufferAttribute(arr, size, small || a0.normalized));
+  }
+  const idx = new Uint32Array(count);
+  const ranges: Range[] = [];
+  let vo = 0;
+  let io = 0;
+  for (const p of parts) {
+    const src = p.index!.array;
+    for (let i = 0; i < src.length; i++) idx[io + i] = src[i] + vo;
+    ranges.push([io, src.length]);
+    io += src.length;
+    vo += p.getAttribute('position').count;
+  }
+  geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
+  return { geo, ranges };
+}
+
+/** What each shadow cascade draws: finer crowns where their shadow is seen up close. */
 const SHADOWS = [
-  { mask: 0b001, lod: 1, from: 0, to: 58, own: true },
-  { mask: 0b010, lod: 2, from: 0, to: 118, own: false },
-  { mask: 0b100, lod: 3, from: 40, to: 420, own: false },
+  { mask: 0b001, lod: 1, from: 0, to: 58 },
+  { mask: 0b010, lod: 2, from: 0, to: 118 },
 ];
+const FAR_SHADOW = { mask: 0b100, from: 40, to: 420 };
 
 const M = new THREE.Matrix4();
 const Q = new THREE.Quaternion();
@@ -111,19 +228,25 @@ function inSector(f: number, d: number, cosHalf: number, half: number): boolean 
 }
 
 export class TreeField extends THREE.LOD {
-  private slots = new Map<string, VariantSlot>();
+  private slots = new Map<string, Slot>();
   private pending: PendingTree[] = [];
+  private pages: Page[] = [];
+  private far = new Map<SpeciesId, FarSet>();
+  private matrices: THREE.DataTexture | null = null;
   private last = new THREE.Vector2(1e9, 1e9);
   private readonly minLod: number;
   private readonly castShadows: boolean;
   private readonly sync: boolean;
+  /** Variants delivered but not yet in a page, and how many are still being grown. */
+  private arrived: Slot[] = [];
+  private waiting = 0;
   /** Forces a re-selection on the next update (new variants arrived). */
   private dirty = false;
   /** First update done (near variants forced). */
   private primed = false;
   /** Variants with a tree this close to the first camera are built synchronously then. */
   static readonly NEAR_SYNC = 140;
-  /** The camera whose view the instance order is sorted for. */
+  /** The camera whose view the draw order is sorted for. */
   static viewer: THREE.Camera | null = null;
   private lastYaw = 1e9;
   /** Resolves once every variant's meshes exist. */
@@ -160,7 +283,7 @@ export class TreeField extends THREE.LOD {
       const key = `${t.species}:${t.sizeClass}:${v}`;
       let slot = this.slots.get(key);
       if (!slot) {
-        slot = { species: t.species, sizeClass: t.sizeClass, v, geo: null, lods: [], shadow: [], items: [], matrices: new Float32Array(0), params: new Float32Array(0) };
+        slot = { species: t.species, sp: SPECIES_IDS.indexOf(t.species), sizeClass: t.sizeClass, v, items: [], base: 0, page: null, leaves: [], bark: [], requested: null };
         this.slots.set(key, slot);
       }
       slot.items.push(t.inst);
@@ -168,7 +291,6 @@ export class TreeField extends THREE.LOD {
     this.pending.length = 0;
   }
 
-  /** Create the instanced meshes once all trees are registered. */
   /**
    * Freeze the tree list and build. Variants already generated (by an earlier
    * field) appear at once; the rest arrive from the worker pool within a
@@ -176,106 +298,145 @@ export class TreeField extends THREE.LOD {
    */
   finish(): void {
     this.assignSlots();
+    this.packMatrices();
     const waits: Promise<void>[] = [];
     const order = [...this.slots.values()].sort((a, b) => b.items.length - a.items.length);
     for (const slot of order) {
-      this.packInstances(slot);
+      const f = this.far.get(slot.species);
+      if (f) f.cap += slot.items.length;
+      else this.far.set(slot.species, { slot, bark: null, leaves: null, shadow: null, cap: slot.items.length });
+    }
+    const now: Slot[] = [];
+    // a far-only field needs no more than the one shape per species
+    const wanted = this.minLod >= FAR ? [...this.far.values()].map((f) => f.slot) : order;
+    for (const slot of wanted) {
       const key = { species: slot.species, sizeClass: slot.sizeClass, v: slot.v };
       const geo = this.sync ? variantPool.getSync(key) : variantPool.peek(key);
-      if (geo) this.buildMeshes(slot, geo);
-      else
-        waits.push(
-          variantPool.request(key).then((g) => {
-            if (slot.geo) return; // already forced by the first update
-            this.buildMeshes(slot, g);
-            this.dirty = true;
-          }),
-        );
+      if (geo) {
+        slot.requested = geo;
+        now.push(slot);
+        continue;
+      }
+      this.waiting++;
+      waits.push(
+        variantPool.request(key).then((g) => {
+          this.waiting--;
+          if (!slot.requested) {
+            slot.requested = g;
+            this.arrived.push(slot);
+          }
+          // a page per few dozen variants: each page is a few draw calls
+          if (this.arrived.length >= Math.max(24, this.waiting) || this.waiting === 0) this.addPage(this.arrived.splice(0));
+        }),
+      );
     }
+    this.addPage(now);
     this.ready = Promise.all(waits).then(() => undefined);
   }
 
-  private packInstances(slot: VariantSlot): void {
-    const n = slot.items.length;
-    slot.matrices = new Float32Array(n * 16);
-    slot.params = new Float32Array(n * 4);
-    slot.items.forEach((t, i) => {
-      AX.set(Math.cos(t.leanDir), 0, Math.sin(t.leanDir));
-      Q2.setFromAxisAngle(AX, t.lean);
-      Q.setFromAxisAngle(Y, t.rotY).premultiply(Q2);
-      M.compose(P.set(t.x, t.y, t.z), Q, S.set(t.scale, t.scale, t.scale));
-      M.toArray(slot.matrices, i * 16);
-      slot.params[i * 4] = t.tint;
-      slot.params[i * 4 + 1] = t.autumn;
-      slot.params[i * 4 + 2] = t.density;
-      slot.params[i * 4 + 3] = t.seed;
-    });
-  }
-
-  private buildMeshes(slot: VariantSlot, geo: TreeGeometry): void {
-    slot.geo = geo;
-    const mats = speciesMaterials(slot.species, LOD_KEEP);
-    const n = slot.items.length;
-    // the farthest level is shared by every seed of a species and size: at
-    // 240 m only the crown's outline is left, and rotation hides the repeat
-    const last = LOD_KEEP.length - 1;
-    for (let lod = 0; lod <= last; lod++) {
-      if (lod === last && slot.v > 0 && this.slots.has(`${slot.species}:${slot.sizeClass}:0`)) break;
-      const cap = lod === last ? this.familySize(slot) : n;
-      slot.lods.push(this.instanced(geo, lod, cap, mats));
-    }
-    if (!this.castShadows) return;
-    slot.shadow = SHADOWS.map(({ mask, lod, own }) => {
-      if (!own && !slot.lods[last]) return undefined; // shared, like the last level itself
-      const l = this.instanced(geo, lod, own ? n : this.familySize(slot), mats);
-      for (const m of [l.bark, l.leaves]) {
-        // trunks are lost in the far cascade's texels
-        m.castShadow = m === l.leaves || lod < last;
-        m.layers.set(SHADOW_LAYER);
-        m.userData.cascades = mask;
-        m.userData.unbounded = true;
-      }
-      return l;
-    });
-  }
-
-  private familySize(slot: VariantSlot): number {
+  /** Every tree's transform, with tint, autumn, density and seed in the unused bottom row. */
+  private packMatrices(): void {
     let n = 0;
-    for (const s of this.slots.values()) if (s.species === slot.species && s.sizeClass === slot.sizeClass) n += s.items.length;
-    return n;
+    for (const s of this.slots.values()) {
+      s.base = n;
+      n += s.items.length;
+    }
+    const size = Math.max(4, Math.ceil(Math.sqrt(n * 4) / 4) * 4);
+    const data = new Float32Array(size * size * 4);
+    for (const s of this.slots.values())
+      s.items.forEach((t, i) => {
+        AX.set(Math.cos(t.leanDir), 0, Math.sin(t.leanDir));
+        Q2.setFromAxisAngle(AX, t.lean);
+        Q.setFromAxisAngle(Y, t.rotY).premultiply(Q2);
+        M.compose(P.set(t.x, t.y, t.z), Q, S.set(t.scale, t.scale, t.scale));
+        const o = (s.base + i) * 16;
+        M.toArray(data, o);
+        data[o + 3] = t.tint;
+        data[o + 7] = t.autumn;
+        data[o + 11] = t.density;
+        data[o + 15] = t.seed;
+      });
+    this.matrices = new THREE.DataTexture(data, size, size, THREE.RGBAFormat, THREE.FloatType);
+    this.matrices.needsUpdate = true;
   }
 
-  private instanced(geo: TreeGeometry, lod: number, n: number, mats: ReturnType<typeof speciesMaterials>): LodMeshes {
-    const lg = geo.lods[lod];
-    const barkG = shallow(lg.bark);
-    const leafG = shallow(lg.leaves);
-    const tree = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4).setUsage(THREE.DynamicDrawUsage);
-    barkG.setAttribute('aTree', tree);
-    leafG.setAttribute('aTree', tree);
-    const bark = new THREE.InstancedMesh(barkG, mats.bark, n);
-    const leaves = new THREE.InstancedMesh(leafG, mats.leaves[lod], n);
-    leaves.instanceMatrix = bark.instanceMatrix; // both parts stand in the same places
-    bark.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    bark.customDepthMaterial = mats.barkDepth;
-    leaves.customDepthMaterial = mats.leafDepth[lod];
-    for (const m of [bark, leaves]) {
+  private addPage(slots: Slot[]): void {
+    if (!slots.length || !this.matrices) return;
+    this.dirty = true;
+    for (const s of slots) if (this.far.get(s.species)!.slot === s) this.buildFar(this.far.get(s.species)!, s.requested!);
+    if (this.minLod >= FAR) return;
+    const lv: THREE.BufferGeometry[] = [];
+    const bk: THREE.BufferGeometry[] = [];
+    for (const s of slots)
+      for (let lod = this.minLod; lod < FAR; lod++) {
+        lv.push(s.requested!.lods[lod].leaves);
+        bk.push(s.requested!.lods[lod].bark);
+      }
+    const L = pack(lv);
+    const B = pack(bk);
+    const mats = batchMaterials();
+    const cap = slots.reduce((a, s) => a + s.items.length, 0);
+    const tex = this.matrices;
+    const make = (g: THREE.BufferGeometry, m: THREE.Material): TreeBatch => {
+      const b = new TreeBatch(g, m, tex, cap);
+      b.visible = false;
+      this.add(b);
+      return b;
+    };
+    const page: Page = { leaves: make(L.geo, mats.leaves), bark: new Map(), shadow: [] };
+    page.leaves.name = 'crowns';
+    let k = 0;
+    for (const s of slots) {
+      const kind = SPECIES[s.species].bark;
+      if (!page.bark.has(kind)) page.bark.set(kind, make(B.geo, mats.bark(kind)));
+      s.page = page;
+      s.requested = null;
+      for (let lod = this.minLod; lod < FAR; lod++, k++) {
+        s.leaves[lod] = L.ranges[k];
+        s.bark[lod] = B.ranges[k];
+      }
+    }
+    if (this.castShadows)
+      page.shadow = SHADOWS.map(({ mask }) => {
+        const l = make(L.geo, mats.leaves);
+        const b = make(B.geo, mats.barkDepth);
+        l.customDepthMaterial = mats.leafDepth;
+        b.customDepthMaterial = mats.barkDepth;
+        for (const m of [l, b]) shadowOnly(m, mask);
+        return { leaves: l, bark: b };
+      });
+    this.pages.push(page);
+  }
+
+  private buildFar(f: FarSet, geo: TreeGeometry): void {
+    if (f.leaves) return;
+    const mats = speciesMaterials(f.slot.species, FAR);
+    const lg = geo.lods[FAR];
+    const make = (g: THREE.BufferGeometry, mat: THREE.Material): THREE.InstancedMesh => {
+      const gg = shallow(g);
+      gg.setAttribute('aTree', new THREE.InstancedBufferAttribute(new Float32Array(f.cap * 4), 4).setUsage(THREE.DynamicDrawUsage));
+      const m = new THREE.InstancedMesh(gg, mat, f.cap);
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       m.frustumCulled = false;
-      m.count = 0;
-      m.visible = false;
-      m.castShadow = false;
       m.receiveShadow = true;
-      // the player's camera draws only the trees in front of it; mirrors and
-      // reflection captures still get every one
+      m.visible = false;
       m.onBeforeRender = (_r, _s, cam) => {
         if (cam === TreeField.viewer) m.count = m.userData.front as number;
       };
       m.onAfterRender = () => {
         m.count = m.userData.all as number;
       };
-      m.userData.front = m.userData.all = 0;
       this.add(m);
+      return m;
+    };
+    f.leaves = make(lg.leaves, mats.leaves);
+    f.bark = make(lg.bark, mats.bark);
+    if (this.castShadows) {
+      // trunks are lost in the far cascade's texels
+      f.shadow = make(lg.leaves, mats.leaves);
+      f.shadow.customDepthMaterial = mats.leafDepth;
+      shadowOnly(f.shadow, FAR_SHADOW.mask);
     }
-    return { bark, leaves, tree };
   }
 
   /** Called by the renderer for every camera before projection (THREE.LOD contract). */
@@ -307,12 +468,14 @@ export class TreeField extends THREE.LOD {
 
   /** Build (on this thread) every still-missing variant with a tree within r of (x, z). */
   forceNear(x: number, z: number, r: number): void {
+    if (this.minLod >= FAR) return;
     for (const slot of this.slots.values()) {
-      if (slot.geo) continue;
+      if (slot.page || slot.requested) continue;
       if (!slot.items.some((t) => Math.hypot(t.x - x, t.z - z) < r)) continue;
-      this.buildMeshes(slot, variantPool.getSync({ species: slot.species, sizeClass: slot.sizeClass, v: slot.v }));
-      this.dirty = true;
+      slot.requested = variantPool.getSync({ species: slot.species, sizeClass: slot.sizeClass, v: slot.v });
+      this.arrived.push(slot);
     }
+    this.addPage(this.arrived.splice(0));
   }
 
   /** Force LOD selection around a point (e.g. right after a teleport). */
@@ -323,30 +486,38 @@ export class TreeField extends THREE.LOD {
     const fx = Math.sin(yaw);
     const fz = Math.cos(yaw);
     const cosHalf = Math.cos(Math.min(half, Math.PI));
-    const last = LOD_KEEP.length - 1;
-    const touched = new Set<LodMeshes>();
-    const begin = (l: LodMeshes): void => {
-      l.bark.userData.all = l.bark.userData.front = 0;
-      touched.add(l);
-    };
-    for (const slot of this.slots.values()) {
-      slot.lods.forEach(begin);
-      for (const l of slot.shadow) if (l) begin(l);
+    const batches: TreeBatch[] = [];
+    for (const p of this.pages) {
+      batches.push(p.leaves, ...p.bark.values());
+      for (const s of p.shadow) batches.push(s.leaves, s.bark);
     }
-    const put = (l: LodMeshes, slot: VariantSlot, i: number, front: boolean): void => {
-      const u = l.bark.userData;
-      const k = u.all as number;
-      if (k >= l.tree.count) return;
-      u.all = k + 1;
-      if (front) u.front = k + 1;
-      (l.bark.instanceMatrix.array as Float32Array).set(slot.matrices.subarray(i * 16, i * 16 + 16), k * 16);
-      (l.tree.array as Float32Array).set(slot.params.subarray(i * 4, i * 4 + 4), k * 4);
+    for (const b of batches) b.begin();
+    const insts: THREE.InstancedMesh[] = [];
+    for (const f of this.far.values()) for (const m of [f.leaves, f.bark, f.shadow]) if (m) insts.push(m);
+    for (const m of insts) m.userData.all = m.userData.front = 0;
+    const src = this.matrices!.image.data as Float32Array;
+    const putFar = (m: THREE.InstancedMesh | null, at: number, ratio: number, front: boolean): void => {
+      if (!m) return;
+      const k = m.userData.all as number;
+      m.userData.all = k + 1;
+      if (front) m.userData.front = k + 1;
+      const a = m.instanceMatrix.array as Float32Array;
+      const t = (m.geometry.getAttribute('aTree') as THREE.InstancedBufferAttribute).array as Float32Array;
+      for (let c = 0; c < 4; c++) {
+        const r = c < 3 ? ratio : 1;
+        for (let i = 0; i < 3; i++) a[k * 16 + c * 4 + i] = src[at + c * 4 + i] * r;
+        a[k * 16 + c * 4 + 3] = c < 3 ? 0 : 1;
+        t[k * 4 + c] = src[at + c * 4 + 3];
+      }
     };
     // trees in view first, then the rest
     for (let pass = 0; pass < 2; pass++) {
       for (const slot of this.slots.values()) {
-        if (!slot.lods.length) continue;
-        const farOwner = slot.lods[last] ? slot : (this.slots.get(`${slot.species}:${slot.sizeClass}:0`) ?? slot);
+        const far = this.far.get(slot.species)!;
+        // the far shape was grown at one size class: scale it to this one's
+        const ratio = SIZE_CLASSES[slot.sizeClass] / SIZE_CLASSES[far.slot.sizeClass];
+        const page = slot.page;
+        const bark = page?.bark.get(SPECIES[slot.species].bark);
         for (let i = 0; i < slot.items.length; i++) {
           const t = slot.items[i];
           const dx = t.x - cx;
@@ -355,28 +526,35 @@ export class TreeField extends THREE.LOD {
           // crowns and their drift up to the next re-sort: 26 m of slack
           const front = d < 34 || half >= Math.PI || inSector(dx * fx + dz * fz, d, cosHalf, half);
           if (front !== (pass === 0)) continue;
-          let lod = d < d0 ? 0 : d < d1 ? 1 : d < d2 ? 2 : last;
+          let lod = d < d0 ? 0 : d < d1 ? 1 : d < d2 ? 2 : FAR;
           if (lod < this.minLod) lod = this.minLod;
-          const l = lod === last ? farOwner.lods[last] : slot.lods[lod];
-          if (l) put(l, slot, i, front);
-          for (let k = 0; k < SHADOWS.length; k++) {
-            const w = SHADOWS[k];
-            if (d < w.from || d > w.to) continue;
-            const c = (w.own ? slot : farOwner).shadow[k];
-            if (c) put(c, slot, i, front);
+          const at = slot.base + i;
+          const id = ((slot.sp << 24) | at) >>> 0;
+          if (lod === FAR) {
+            putFar(far.leaves, at * 16, ratio, front);
+            putFar(far.bark, at * 16, ratio, front);
+          } else if (page && bark) {
+            page.leaves.put(slot.leaves[lod], (id | (lod << 20)) >>> 0, front);
+            bark.put(slot.bark[lod], (id | (lod << 20)) >>> 0, front);
           }
+          if (!this.castShadows) continue;
+          if (page)
+            for (let k = 0; k < SHADOWS.length; k++) {
+              const w = SHADOWS[k];
+              if (d < w.from || d > w.to) continue;
+              page.shadow[k].leaves.put(slot.leaves[w.lod], (id | (w.lod << 20)) >>> 0, front);
+              page.shadow[k].bark.put(slot.bark[w.lod], (id | (w.lod << 20)) >>> 0, front);
+            }
+          if (d >= FAR_SHADOW.from && d <= FAR_SHADOW.to) putFar(far.shadow, at * 16, ratio, front);
         }
       }
     }
-    for (const l of touched) {
-      const { all, front } = l.bark.userData as { all: number; front: number };
-      for (const m of [l.bark, l.leaves]) {
-        m.count = all;
-        m.userData.all = all;
-        m.userData.front = front;
-        m.visible = all > 0;
-      }
-      for (const a of [l.bark.instanceMatrix, l.tree]) {
+    for (const b of batches) b.end();
+    for (const m of insts) {
+      const all = m.userData.all as number;
+      m.count = all;
+      m.visible = all > 0;
+      for (const a of [m.instanceMatrix, m.geometry.getAttribute('aTree') as THREE.InstancedBufferAttribute]) {
         a.clearUpdateRanges();
         a.addUpdateRange(0, all * a.itemSize);
         a.needsUpdate = all > 0;
@@ -384,15 +562,20 @@ export class TreeField extends THREE.LOD {
     }
   }
 
-  /** Tree count, variants, and triangles drawn per LOD at the last selection. */
-  stats(): { trees: number; variants: number; tris: number; perLod: number[] } {
-    const perLod = LOD_KEEP.map(() => 0);
+  /** Tree count, variants, and triangles in the draw lists of the last selection. */
+  stats(): { trees: number; variants: number; tris: number } {
     let trees = 0;
-    for (const slot of this.slots.values()) {
-      trees += slot.items.length;
-      const geo = slot.geo;
-      if (geo) slot.lods.forEach((l, lod) => (perLod[lod] += l.leaves.count * geo.lods[lod].tris));
-    }
-    return { trees, variants: this.slots.size, tris: perLod.reduce((a, b) => a + b, 0), perLod };
+    for (const s of this.slots.values()) trees += s.items.length;
+    let tris = 0;
+    for (const p of this.pages) for (let i = 0; i < p.leaves.all; i++) tris += p.leaves._multiDrawCounts[i] / 3;
+    return { trees, variants: this.slots.size, tris };
   }
+}
+
+/** Keep a mesh out of every view and in the given shadow cascades. */
+function shadowOnly(m: THREE.Mesh, mask: number): void {
+  m.castShadow = true;
+  m.layers.set(SHADOW_LAYER);
+  m.userData.cascades = mask;
+  m.userData.unbounded = true;
 }

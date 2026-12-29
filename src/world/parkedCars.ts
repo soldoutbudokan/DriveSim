@@ -14,14 +14,12 @@ import type { EdgeRT, RoadNetwork } from './network';
 import { LANE_W, PARK_W } from './network';
 import { PARKING_BAYS, PXO, STREETCAR_STOPS } from './map';
 import { canvas } from './materials';
-import { SHADOW_LAYER } from '../render/sunShadows';
-import { bakedCar, bakedCarMaterial } from '../vehicle/bakedCar';
+import { CarBatch } from '../vehicle/carBatch';
 import { passengerGeos } from '../vehicle/passenger';
 import { wheelGeometry } from '../vehicle/wheels';
 import { cellUV, detailMaterial, glassMaterial, lampMaterial, carPaint, roadFilm, ontarioPlate, ontarioSerial } from '../vehicle/carMaterials';
 import { gapTexture } from '../vehicle/panelGaps';
 import { lampAtlas } from '../vehicle/lampArt';
-import { silhouette, silhouetteMaterial } from '../vehicle/silhouette';
 import { CROSSOVER, HATCH, MINIVAN, PICKUP, SEDAN, SUV, type Design } from '../vehicle/designs';
 
 const KINDS: Array<[Design, number]> = [
@@ -53,8 +51,6 @@ const NEAR = 24;
 const MID = 80;
 const FAR = 620;
 const PLATES = 16;
-/** Stand-in for casters that only the shadow maps draw (see SHADOW_LAYER). */
-const SHADOW_ONLY = new THREE.MeshBasicMaterial();
 
 const FOOT = new THREE.Matrix4();
 
@@ -131,7 +127,8 @@ export class ParkedCars {
   count = 0;
   /** Every car in the order of the spots given. */
   readonly all: Car[] = [];
-  private fleets: Array<{ cars: Car[]; levels: Level[]; foot: THREE.Matrix4 }> = [];
+  private fleets: Array<{ design: Design; cars: Car[]; slots: number[]; near: Level; foot: THREE.Matrix4 }> = [];
+  private readonly batch: CarBatch;
   private readonly feet: THREE.InstancedMesh;
   private lastX = Infinity;
   private lastZ = Infinity;
@@ -155,35 +152,29 @@ export class ParkedCars {
       collision?.addOBB({ x: s.x, z: s.z, heading, halfW: d.shell.W / 2, halfL: d.shell.L / 2, tag: 'parkedCar' });
     }
     const plate = plateMaterial(rng);
-    const far = silhouetteMaterial();
-    const shadowMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.62, depthWrite: false, alphaMap: footprintTexture(), polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     // contact shadows for every car in one draw: unit footprints scaled per design
-    this.feet = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0.014, 0), shadowMat, spots.length);
-    this.feet.frustumCulled = false;
-    this.feet.renderOrder = 1;
-    this.feet.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.group.add(this.feet);
+    this.feet = carFootprints(spots.length);
+    this.batch = new CarBatch([...byKind].filter(([, c]) => c.length).map(([d]) => d), spots.length);
+    this.group.add(this.feet, this.batch.group);
     for (const [d, cars] of byKind) {
       if (!cars.length) continue;
       const paint = parkedPaint(d);
       const atlas = lampAtlas(d.name, d.dress.headlamp, d.dress.taillamp);
       const lamp = lampMaterial(atlas.map, atlas.mask).mat;
       const near = this.detailed(d, 'lod0');
-      const build = (g: ReturnType<ParkedCars['detailed']>, withPlate: boolean): Array<[THREE.BufferGeometry, THREE.Material, boolean]> => [
-        [g.paint, paint, false],
-        [g.detail, detailMaterial(), false],
-        // the ~400-triangle silhouette casts the shadow for the detailed body
-        [silhouette(d), SHADOW_ONLY, true],
-        [g.lamp, lamp, false],
-        ...(withPlate ? ([[g.plate, plate, false]] as Array<[THREE.BufferGeometry, THREE.Material, boolean]>) : []),
-        [g.glass, glassMaterial(), false],
-      ];
-      const levels = [
-        this.level(cars.length, build(near, true), far),
-        this.level(cars.length, [[bakedCar(d), bakedCarMaterial(), false], [silhouette(d), SHADOW_ONLY, true]], far),
-        this.level(cars.length, [[silhouette(d), far, true]], far),
-      ];
-      this.fleets.push({ cars, levels, foot: new THREE.Matrix4().makeScale(d.shell.W + 0.7, 1, d.shell.L + 0.7) });
+      const level = this.level(cars.length, [
+        [near.paint, paint],
+        [near.detail, detailMaterial()],
+        [near.lamp, lamp],
+        [near.plate, plate],
+        [near.glass, glassMaterial()],
+      ]);
+      const slots = cars.map((c) => {
+        const id = this.batch.add(d, c.color);
+        this.batch.place(id, c.m);
+        return id;
+      });
+      this.fleets.push({ design: d, cars, slots, near: level, foot: footprintScale(d) });
     }
   }
 
@@ -211,25 +202,22 @@ export class ParkedCars {
     return { paint: g.paint, glass: g.glass, lamp: g.lamp, plate: g.plate, detail: mergeGeometries(parts.map((p) => (p.index ? p.toNonIndexed() : p)))! };
   }
 
-  private level(cap: number, parts: Array<[THREE.BufferGeometry, THREE.Material, boolean]>, far: THREE.Material): Level {
+  private level(cap: number, parts: Array<[THREE.BufferGeometry, THREE.Material]>): Level {
     const vary = new THREE.InstancedBufferAttribute(new Float32Array(cap * 2), 2);
     const color = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
     const matrix = new THREE.InstancedBufferAttribute(new Float32Array(cap * 16), 16);
     for (const a of [vary, color, matrix]) a.setUsage(THREE.DynamicDrawUsage);
-    const meshes = parts.map(([geo, mat, cast]) => {
+    const meshes = parts.map(([geo, mat]) => {
       const g = new THREE.BufferGeometry();
       g.index = geo.index;
       for (const k of Object.keys(geo.attributes)) g.setAttribute(k, geo.attributes[k]);
       g.setAttribute('aVar', vary);
       const m = new THREE.InstancedMesh(g, mat, cap);
       m.instanceMatrix = matrix;
-      if (mat.name.startsWith('paint') || mat.name === 'baked-car' || mat === far) m.instanceColor = color;
-      if (mat === SHADOW_ONLY) m.layers.set(SHADOW_LAYER);
-      m.castShadow = cast;
-      m.receiveShadow = !mat.transparent && mat.colorWrite;
+      if (mat.name.startsWith('paint')) m.instanceColor = color;
+      m.receiveShadow = !mat.transparent;
       m.frustumCulled = false;
       if (mat === glassMaterial()) m.renderOrder = 2;
-      if (mat instanceof THREE.MeshBasicMaterial && mat.colorWrite) m.renderOrder = 1;
       this.group.add(m);
       return m;
     });
@@ -242,23 +230,25 @@ export class ParkedCars {
     this.lastZ = z;
     let feet = 0;
     for (const f of this.fleets) {
-      for (const l of f.levels) l.n = 0;
-      for (const c of f.cars) {
+      const l = f.near;
+      l.n = 0;
+      f.cars.forEach((c, k) => {
         const d = Math.hypot(c.x - x, c.z - z);
-        if (d > FAR) continue;
-        const l = f.levels[d < NEAR ? 0 : d < MID ? 1 : 2];
-        const i = l.n++;
-        c.m.toArray(l.matrix.array as Float32Array, i * 16);
-        c.color.toArray(l.color.array as Float32Array, i * 3);
-        l.vary.setXY(i, c.flake, c.plate);
-        if (d < 260) FOOT.multiplyMatrices(c.m, f.foot).toArray(this.feet.instanceMatrix.array as Float32Array, feet++ * 16);
-      }
-      for (const l of f.levels) {
-        l.matrix.needsUpdate = l.color.needsUpdate = l.vary.needsUpdate = true;
-        for (const m of l.meshes) {
-          m.count = l.n;
-          m.visible = l.n > 0;
+        const id = f.slots[k];
+        if (moving) this.batch.place(id, c.m);
+        this.batch.show(id, f.design, d < NEAR ? 'none' : d < MID ? 'body' : 'silhouette', d <= FAR);
+        if (d < NEAR) {
+          const i = l.n++;
+          c.m.toArray(l.matrix.array as Float32Array, i * 16);
+          c.color.toArray(l.color.array as Float32Array, i * 3);
+          l.vary.setXY(i, c.flake, c.plate);
         }
+        if (d < 260) FOOT.multiplyMatrices(c.m, f.foot).toArray(this.feet.instanceMatrix.array as Float32Array, feet++ * 16);
+      });
+      if (l.n) l.matrix.needsUpdate = l.color.needsUpdate = l.vary.needsUpdate = true;
+      for (const m of l.meshes) {
+        m.count = l.n;
+        m.visible = l.n > 0;
       }
     }
     this.feet.count = feet;
@@ -272,6 +262,18 @@ function strip(g: THREE.BufferGeometry): THREE.BufferGeometry {
   for (const k of ['position', 'normal', 'uv']) c.setAttribute(k, src.getAttribute(k).clone());
   return c;
 }
+
+/** Contact shadows for many cars in one draw: unit footprints, scaled per design. */
+export function carFootprints(cap: number): THREE.InstancedMesh {
+  const mat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.62, depthWrite: false, alphaMap: footprintTexture(), polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const m = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0.014, 0), mat, cap);
+  m.frustumCulled = false;
+  m.renderOrder = 1;
+  m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  return m;
+}
+
+export const footprintScale = (d: Design): THREE.Matrix4 => new THREE.Matrix4().makeScale(d.shell.W + 0.7, 1, d.shell.L + 0.7);
 
 /** Soft contact darkening under the car (green = coverage). */
 function footprintTexture(): THREE.CanvasTexture {

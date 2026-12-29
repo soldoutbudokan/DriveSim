@@ -596,6 +596,24 @@ export function lampMaterial(map: THREE.Texture, mask: THREE.Texture): { mat: TH
   return { mat: m, u };
 }
 
+/** The same lamps drawn instanced: channel levels come per car in `aL0` (drl, head, tail) and `aL1` (reverse, left, right). */
+export function instancedLampMaterial(map: THREE.Texture, mask: THREE.Texture): THREE.MeshPhysicalMaterial {
+  const { mat } = lampMaterial(map, mask);
+  const base = mat.onBeforeCompile;
+  mat.onBeforeCompile = (sh, r) => {
+    base.call(mat, sh, r);
+    sh.vertexShader = sh.vertexShader
+      .replace('varying vec3 vLampPos;', 'varying vec3 vLampPos;\nattribute vec3 aL0;\nattribute vec3 aL1;\nvarying vec3 vL0;\nvarying vec3 vL1;')
+      .replace('vLampPos = position;', 'vLampPos = position;\nvL0 = aL0;\nvL1 = aL1;');
+    sh.fragmentShader = sh.fragmentShader.replace(
+      'uniform float uDrl, uHead, uTail, uRev, uSigL, uSigR;',
+      'varying vec3 vL0;\nvarying vec3 vL1;\n#define uDrl vL0.x\n#define uHead vL0.y\n#define uTail vL0.z\n#define uRev vL1.x\n#define uSigL vL1.y\n#define uSigR vL1.z',
+    );
+  };
+  mat.customProgramCacheKey = () => 'vehicle-lamp-instanced';
+  return mat;
+}
+
 /* ------------------------------------------------------------------ */
 /* Ontario licence plate                                               */
 /* ------------------------------------------------------------------ */

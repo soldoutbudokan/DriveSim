@@ -10,6 +10,7 @@
  */
 
 import * as THREE from 'three';
+import { SHADOW_LAYER } from '../render/sunShadows';
 import { noSnow } from '../render/snowCover';
 import { canvas } from '../world/materials';
 import { clamp, damp, mulberry32 } from '../core/math';
@@ -345,7 +346,7 @@ function buildPassenger(kind: CarKind, design: Design, color: number): BuiltCar 
       lights.beaconB = fan(null, [{ m: ln.beaconB }, { m: ln.beaconW, k: 0.7 }]);
     }
   }
-  return { root, chassis, wheels, frontWheels, lights, dims, kind, steeringWheel };
+  return { root, chassis, wheels, frontWheels, lights, dims, kind, steeringWheel, color };
 }
 
 /**
@@ -366,6 +367,51 @@ export interface CarLightState {
   signalLeft: boolean;
   signalRight: boolean;
   hazards: boolean;
+}
+
+const LEVELS: [number, number, number, number, number, number] = [0, 0, 0, 0, 0, 0];
+/** Lamp levels for a state: drl, head, tail, reverse, left, right (one shared array). */
+export function lampLevels(s: CarLightState, time: number): typeof LEVELS {
+  const blinkOn = time % 0.8 < 0.4;
+  // Canadian cars run DRLs whenever they're driving; the light guides dim
+  // a little when the low beams are on (as most DRL systems do)
+  LEVELS[0] = s.headlights ? 2.2 : 3.0;
+  LEVELS[1] = s.headlights ? 3.0 : 0;
+  LEVELS[2] = s.braking ? 4 : s.headlights ? 1.2 : 0;
+  LEVELS[3] = s.reversing ? 2.5 : 0;
+  LEVELS[4] = (s.signalLeft || s.hazards) && blinkOn ? 3.2 : 0;
+  LEVELS[5] = (s.signalRight || s.hazards) && blinkOn ? 3.2 : 0;
+  return LEVELS;
+}
+
+/** The design of a kind that can be drawn by the car batch at a distance (plain cars, no livery or box body). */
+export function batchDesign(kind: CarKind): Design | null {
+  return BATCHED.includes(kind) ? (DESIGNS[kind] ?? null) : null;
+}
+export const BATCHED: CarKind[] = ['sedan', 'crossover', 'suv', 'hatch', 'minivan', 'pickup', 'van'];
+
+const PROXY_DEPTH = new THREE.MeshDepthMaterial();
+const PROXY = new THREE.MeshBasicMaterial();
+
+/**
+ * One closed body on wheels casts for the whole car, instead of paint, trim,
+ * four wheels and four calipers each in every shadow map.
+ */
+export function castAsOne(built: BuiltCar): void {
+  const design = DESIGNS[built.kind];
+  if (!design || built.kind === 'ambulance' || built.kind === 'truck') {
+    built.root.traverse((o) => (o.castShadow = o.castShadow || o.type === 'Mesh'));
+    return;
+  }
+  built.root.traverse((o) => (o.castShadow = false));
+  const m = new THREE.Mesh(bakedCar(design), PROXY);
+  m.name = 'car-shadow';
+  m.castShadow = true;
+  m.layers.set(SHADOW_LAYER);
+  m.customDepthMaterial = PROXY_DEPTH;
+  m.userData.cascades = 0b011;
+  m.userData.shadowOnly = true;
+  built.chassis.add(m);
 }
 
 /** Animates a built car: wheel spin/steer, light states, body roll/pitch. */
@@ -404,17 +450,13 @@ export class CarVisual {
     b.chassis.rotation.z = this.roll;
     b.chassis.rotation.x = this.pitch;
 
-    const blinkOn = time % 0.8 < 0.4;
     const l = b.lights;
-    const sigL = (lightState.signalLeft || lightState.hazards) && blinkOn;
-    const sigR = (lightState.signalRight || lightState.hazards) && blinkOn;
-    l.signalL.emissiveIntensity = sigL ? 3.2 : 0;
-    l.signalR.emissiveIntensity = sigR ? 3.2 : 0;
-    // Canadian cars run DRLs whenever they're driving; the light guides dim
-    // a little when the low beams are on (as most DRL systems do)
-    if (l.drl) l.drl.emissiveIntensity = lightState.headlights ? 2.2 : 3.0;
-    l.head.emissiveIntensity = lightState.headlights ? 3.0 : 0;
-    l.tail.emissiveIntensity = lightState.braking ? 4 : lightState.headlights ? 1.2 : 0;
-    l.reverse.emissiveIntensity = lightState.reversing ? 2.5 : 0;
+    const v = lampLevels(lightState, time);
+    if (l.drl) l.drl.emissiveIntensity = v[0];
+    l.head.emissiveIntensity = v[1];
+    l.tail.emissiveIntensity = v[2];
+    l.reverse.emissiveIntensity = v[3];
+    l.signalL.emissiveIntensity = v[4];
+    l.signalR.emissiveIntensity = v[5];
   }
 }

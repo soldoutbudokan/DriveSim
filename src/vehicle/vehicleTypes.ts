@@ -81,6 +81,8 @@ export interface CarLightMats {
 }
 
 export interface BuiltCar {
+  /** The paint actually used (vans are mostly fleet white whatever was asked). */
+  color?: number;
   root: THREE.Group;
   chassis: THREE.Group;
   wheels: THREE.Object3D[];

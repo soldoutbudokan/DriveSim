@@ -24,7 +24,7 @@ import { ENV_SIZE, SkyDome } from '../weather/skyDome';
 import { WeatherSystem } from '../weather/weather';
 import { Input } from '../controls/input';
 import { Vehicle, type GroundSample, type VehiclePose } from '../vehicle/vehicle';
-import { buildCar, CarVisual } from '../vehicle/carFactory';
+import { buildCar, CarVisual, castAsOne } from '../vehicle/carFactory';
 import { laneAlignSteer } from '../vehicle/assist';
 import { CameraRig } from '../camera/rig';
 import { AudioManager } from '../audio/audio';
@@ -315,9 +315,7 @@ export class Engine {
     if (this.playerVisual) this.scene.remove(this.playerVisual.root);
     const built = buildCar('sedan', color);
     this.playerVisual = new CarVisual(built);
-    built.root.traverse((o) => {
-      o.castShadow = true;
-    });
+    castAsOne(built);
     // real spotlights for night driving
     this.headlightL = new THREE.SpotLight(0xfff3d0, 0, 70, 0.66, 1, 0.9);
     this.headlightR = new THREE.SpotLight(0xfff3d0, 0, 70, 0.66, 1, 0.9);
@@ -357,7 +355,7 @@ export class Engine {
   private setBodyHidden(on: boolean): void {
     if (on === this.bodyHidden) return;
     this.bodyHidden = on;
-    this.playerVisual.root.traverse((o) => o.layers.set(on ? SHADOW_LAYER : 0));
+    this.playerVisual.root.traverse((o) => o.layers.set(on || o.userData.shadowOnly ? SHADOW_LAYER : 0));
   }
 
   /** Weather-aware ground query passed to vehicle physics. */
@@ -611,7 +609,7 @@ export class Engine {
       // a capture taken before that is black and leaves the street unlit
       const canProbe = !!this.probe && this.shadows.lights.every((l) => !l.castShadow || !!l.shadow.map);
       const env = this.probe && canProbe
-        ? this.probe.update(this.renderer, this.scene, dt, v.x, v.y, v.z, this.sky.sunDir.y, (e) => this.skyDome.useEnvMaterial(e), this.playerVisual ? [this.playerVisual.root] : []) ?? skyEnv
+        ? this.probe.update(this.renderer, this.scene, dt, v.x, v.y, v.z, this.sky.sunDir.y, (e) => this.skyDome.useEnvMaterial(e), this.probeHidden()) ?? skyEnv
         : skyEnv;
       if (env && env !== this.scene.environment) this.scene.environment = env;
       const probeOn = !!this.probe?.texture;
@@ -644,6 +642,14 @@ export class Engine {
 
     this.render(dt);
   };
+
+  /** Left out of the street reflection: the car itself, and movers that would be stale by the next capture. */
+  private probeHidden(): THREE.Object3D[] {
+    const out: THREE.Object3D[] = [];
+    if (this.playerVisual) out.push(this.playerVisual.root);
+    if (this.traffic) out.push(this.traffic.group);
+    return out;
+  }
 
   private render(dt: number): void {
     const v = this.vehicle;

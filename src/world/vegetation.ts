@@ -152,7 +152,7 @@ export function streetTreeSpots(net: RoadNetwork, pits: ReadonlyArray<{ x: numbe
  */
 export function buildFarTrees(spots: TreeSpot[], group: THREE.Group, seed = 99): TreeField {
   const rng = mulberry32(seed);
-  const field = new TreeField({ minLod: 2, castShadow: false });
+  const field = new TreeField({ minLod: 3, castShadow: false });
   for (const s of spots) {
     const ctx = s.context ?? 'park';
     const id = speciesFor(s, ctx, rng);

@@ -18,6 +18,7 @@ import { junctionPaved } from './road/layout';
 import { ROAD_CANYON_AMBIENT } from './road/surfaces';
 import { SignalSystem, type LightState } from './signals';
 import { syncKit } from './kit';
+import { fuseTiles } from '../render/tileFuse';
 import { finishLampField } from '../render/lampField';
 import { cutGroundUnderRoads } from './road/groundMask';
 import { buildProps, type PropsResult } from './props';
@@ -86,6 +87,7 @@ export class CityWorld implements WorldBase {
     const smp = polylineAt(pxoEdge.center, PXO.s);
     this.pxo = { x: smp.point.x, z: smp.point.z, heading: headingOf(smp.dir), active: false, occupied: 0 };
     this.signals.buildPxo(this.pxo.x, this.pxo.z, this.pxo.heading);
+    fuseTiles(this.group, [this.express.group, this.props.parked.group]);
     // (the PXO's zebra, borders and shark teeth are painted by the road geometry)
   }
 

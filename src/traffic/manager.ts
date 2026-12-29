@@ -10,7 +10,8 @@ import * as THREE from 'three';
 import { angleDiff, clamp, polylineAt, v2dist } from '../core/math';
 import type { CityWorld } from '../world/world';
 import type { Lane, RoadNetwork, Turn } from '../world/network';
-import { buildCar, CarVisual } from '../vehicle/carFactory';
+import { CAR_DIMS } from '../vehicle/carFactory';
+import { Fleet, type FleetCar } from './fleet';
 import type { CarKind } from '../vehicle/carFactory';
 import { carOBB, type CircleCollider, type OBB } from '../physics/collision';
 import { TrafficCar } from './agent';
@@ -95,7 +96,8 @@ export class TrafficManager implements TrafficContext {
   private populated = false;
 
   cars: TrafficCar[] = [];
-  private visuals = new Map<string, CarVisual>();
+  private visuals = new Map<string, FleetCar>();
+  private fleet: Fleet | null = null;
   readonly streetcar: Streetcar;
   readonly schoolBus: SchoolBus;
   emergency: EmergencyVehicle | null = null;
@@ -165,14 +167,12 @@ export class TrafficManager implements TrafficContext {
       if (list.some((e) => Math.abs(e.s - s) < 18)) continue;
       if (lane.closed && s > lane.closed[0] - 30 && s < lane.closed[1]) continue;
       const { kind, color } = this.pickAiKind();
-      const built = buildCar(kind, color);
-      const car = new TrafficCar(lane, s, built.dims.length / 2, built.dims.width / 2);
+      const dims = CAR_DIMS[kind];
+      const car = new TrafficCar(lane, s, dims.length / 2, dims.width / 2);
       car.kindName = kind;
       car.speed = (lane.speed / 3.6) * 0.7;
-      const vis = new CarVisual(built);
-      built.root.traverse((o) => (o.castShadow = o.castShadow || o.type === 'Mesh'));
-      this.group.add(built.root);
-      this.visuals.set(car.user.id, vis);
+      this.fleet ??= new Fleet(this.group);
+      this.visuals.set(car.user.id, this.fleet.add(kind, color));
       this.cars.push(car);
       // seed occupancy immediately so later spawns this frame see it
       const arr = this.occ.get(lane.id) ?? [];
@@ -191,7 +191,7 @@ export class TrafficManager implements TrafficContext {
       if (d > 400 || (this.cars.length > target && d > 250)) {
         const vis = this.visuals.get(c.user.id);
         if (vis) {
-          this.group.remove(vis.root);
+          this.fleet!.remove(vis);
           this.visuals.delete(c.user.id);
         }
         this.cars.splice(i, 1);
@@ -522,15 +522,14 @@ export class TrafficManager implements TrafficContext {
     }
 
     // agents
+    this.fleet?.begin();
     for (const car of this.cars) {
       const d = Math.hypot(car.user.x - player.x, car.user.z - player.z);
       this.lod = d < 240 ? 'full' : 'far';
       car.update(dt, this);
       const vis = this.visuals.get(car.user.id);
       if (vis) {
-        vis.root.position.set(car.user.x, car.elevatedY(), car.user.z);
-        vis.root.rotation.set(0, car.user.heading, 0);
-        vis.update(dt, simTime, car.speed, 0, {
+        this.fleet!.draw(vis, car.user.x, car.elevatedY(), car.user.z, car.user.heading, d, dt, simTime, car.speed, {
           headlights: this.nightFactor > 0.45,
           braking: car.braking,
           reversing: false,
@@ -540,6 +539,8 @@ export class TrafficManager implements TrafficContext {
         });
       }
     }
+
+    this.fleet?.end();
 
     this.streetcar.update(dt, this);
     this.schoolBus.update(dt, this);

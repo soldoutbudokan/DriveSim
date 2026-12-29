@@ -29,6 +29,7 @@ import * as THREE from 'three';
 import { leafAtlas } from './leafAtlas';
 import { barkSet } from './bark';
 import { SPECIES, type SpeciesId } from './species';
+import { LOD_KEEP } from './treeMesh';
 
 /** Shared, per-frame uniforms. */
 export const vegUniforms = {
@@ -64,12 +65,31 @@ attribute vec4 aTree;
 uniform float uVegTime;
 uniform vec3 uVegWind;
 uniform vec3 uVegLodRef;
-uniform vec4 uVegLod;
-uniform float uVegFlutter;
+uniform vec4 uVegLods[4];
+uniform float uVegFlutters[VEG_NS];
+uniform float uVegSp;
+uniform float uVegLodI;
+flat varying float vVegSp;
 varying vec4 vVegLeaf;
 varying vec4 vVegTree;
 varying vec3 vVegWN;
 varying float vVegY;
+`;
+
+/**
+ * Batched trees (see field.ts): the draw's id packs species << 24 | lod << 20 |
+ * tree, and the unused bottom row of the tree's matrix carries its tint,
+ * autumn, density and seed.
+ */
+const VERT_BATCH = /* glsl */ `
+#ifdef USE_BATCHING
+  int vegBS = textureSize( batchingIdTexture, 0 ).x;
+  uint vegBatchId = texelFetch( batchingIdTexture, ivec2( gl_DrawID % vegBS, gl_DrawID / vegBS ), 0 ).r;
+  mat4 batchingMatrix = getBatchingMatrix( float( vegBatchId & 0xfffffu ) );
+  vec4 vegBatchTree = vec4( batchingMatrix[0][3], batchingMatrix[1][3], batchingMatrix[2][3], batchingMatrix[3][3] );
+  batchingMatrix[0][3] = batchingMatrix[1][3] = batchingMatrix[2][3] = 0.0;
+  batchingMatrix[3][3] = 1.0;
+#endif
 `;
 
 const VERT_BEGIN = /* glsl */ `
@@ -79,10 +99,22 @@ vec4 vegTree = vec4( 0.0, 0.0, 1.0, 0.5 );
   vegTree = aTree;
   vec3 vegIPos = ( modelMatrix * vec4( instanceMatrix[3].xyz, 1.0 ) ).xyz;
   mat3 vegIM = mat3( instanceMatrix );
+#elif defined( USE_BATCHING )
+  vegTree = vegBatchTree;
+  vec3 vegIPos = ( modelMatrix * vec4( batchingMatrix[3].xyz, 1.0 ) ).xyz;
+  mat3 vegIM = mat3( batchingMatrix );
 #else
   vec3 vegIPos = ( modelMatrix * vec4( 0.0, 0.0, 0.0, 1.0 ) ).xyz;
   mat3 vegIM = mat3( 1.0 );
 #endif
+#ifdef USE_BATCHING
+  vVegSp = float( vegBatchId >> 24u );
+  vec4 uVegLod = uVegLods[ int( ( vegBatchId >> 20u ) & 15u ) ];
+#else
+  vVegSp = uVegSp;
+  vec4 uVegLod = uVegLods[ int( uVegLodI + 0.5 ) ];
+#endif
+  float uVegFlutter = uVegFlutters[ int( vVegSp + 0.5 ) ];
 float vegS2 = max( 1e-4, dot( vegIM[0], vegIM[0] ) );
 vVegTree = vegTree;
 vVegLeaf = aLeaf;
@@ -125,20 +157,32 @@ varying vec4 vVegLeaf;
 varying vec4 vVegTree;
 varying vec3 vVegWN;
 varying float vVegY;
+flat varying float vVegSp;
 float vegTrans = 1.0;
 `;
 
 const LEAF_FRAG_PARS = /* glsl */ `
-uniform vec3 uLeafA;
-uniform vec3 uLeafB;
-uniform vec3 uLeafUnder;
-uniform float uUnderAmt;
-uniform vec3 uAutA;
-uniform vec3 uAutB;
-uniform vec3 uTwig;
-uniform vec3 uTransmit;
-uniform float uTransAmt;
-uniform float uBare;
+uniform vec3 uLeafAS[VEG_NS];
+uniform vec3 uLeafBS[VEG_NS];
+uniform vec3 uLeafUnderS[VEG_NS];
+uniform float uUnderAmtS[VEG_NS];
+uniform vec3 uAutAS[VEG_NS];
+uniform vec3 uAutBS[VEG_NS];
+uniform vec3 uTwigS[VEG_NS];
+uniform vec3 uTransmitS[VEG_NS];
+uniform float uTransAmtS[VEG_NS];
+uniform float uBareS[VEG_NS];
+uniform float uBareF;
+#define uLeafA uLeafAS[ int( vVegSp + 0.5 ) ]
+#define uLeafB uLeafBS[ int( vVegSp + 0.5 ) ]
+#define uLeafUnder uLeafUnderS[ int( vVegSp + 0.5 ) ]
+#define uUnderAmt uUnderAmtS[ int( vVegSp + 0.5 ) ]
+#define uAutA uAutAS[ int( vVegSp + 0.5 ) ]
+#define uAutB uAutBS[ int( vVegSp + 0.5 ) ]
+#define uTwig uTwigS[ int( vVegSp + 0.5 ) ]
+#define uTransmit uTransmitS[ int( vVegSp + 0.5 ) ]
+#define uTransAmt uTransAmtS[ int( vVegSp + 0.5 ) ]
+#define uBare ( uBareF * uBareS[ int( vVegSp + 0.5 ) ] )
 float vegLid = 0.5;
 `;
 
@@ -241,16 +285,11 @@ const BARK_AO = /* glsl */ `
 }
 `;
 
-function patchVertex(shader: THREE.WebGLProgramParametersWithUniforms, flutter: number, lod: THREE.Vector4): void {
-  shader.uniforms.uVegTime = vegUniforms.uVegTime;
-  shader.uniforms.uVegWind = vegUniforms.uVegWind;
-  shader.uniforms.uVegLodRef = vegUniforms.uVegLodRef;
-  shader.uniforms.uVegLod = { value: lod };
-  shader.uniforms.uVegFlutter = { value: flutter };
-  shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\n${VERT_PARS}`).replace('#include <begin_vertex>', VERT_BEGIN);
-}
+/** Species in shader-index order. */
+export const SPECIES_IDS = Object.keys(SPECIES) as SpeciesId[];
+const NS = SPECIES_IDS.length;
 
-/** uVegLod for a leaf mesh at `lod`: band, keep fraction of the next LOD, grow ratio. */
+/** uVegLods entry for a leaf mesh at `lod`: band, keep fraction of the next LOD, grow ratio. */
 function lodVector(lod: number, keep: readonly number[]): THREE.Vector4 {
   if (lod >= keep.length - 1) return new THREE.Vector4(1e5, 1e5 + 1, 2, 1);
   const k = keep[lod + 1] / keep[lod];
@@ -258,15 +297,7 @@ function lodVector(lod: number, keep: readonly number[]): THREE.Vector4 {
 }
 
 const col = (hex: number): THREE.Color => new THREE.Color(hex);
-
-export interface SpeciesMaterials {
-  leaves: THREE.MeshStandardMaterial[];
-  leafDepth: THREE.MeshDepthMaterial[];
-  bark: THREE.MeshStandardMaterial;
-  barkDepth: THREE.MeshDepthMaterial;
-}
-
-const matCache = new Map<string, SpeciesMaterials>();
+const each = <T>(f: (d: (typeof SPECIES)[SpeciesId], id: SpeciesId) => T): { value: T[] } => ({ value: SPECIES_IDS.map((id) => f(SPECIES[id], id)) });
 
 const BARE = { value: 0 };
 /** 0 in leaf .. 1 bare winter branches (deciduous species). */
@@ -274,85 +305,120 @@ export function setBareTrees(f: number): void {
   BARE.value = f;
 }
 
-/** Leaf / bark / shadow-depth materials for a species, one leaf material per LOD. */
-export function speciesMaterials(id: SpeciesId, keep: readonly number[]): SpeciesMaterials {
-  const hit = matCache.get(id);
-  if (hit) return hit;
-  const def = SPECIES[id];
-  const pal = def.palette;
-  const atlas = leafAtlas();
-  const leaves: THREE.MeshStandardMaterial[] = [];
-  const leafDepth: THREE.MeshDepthMaterial[] = [];
-  for (let lod = 0; lod < keep.length; lod++) {
-    const lv = lodVector(lod, keep);
-    const m = new THREE.MeshStandardMaterial({
-      map: atlas,
-      alphaTest: 0.5,
-      alphaToCoverage: true,
-      side: THREE.DoubleSide,
-      roughness: pal.roughness,
-      metalness: 0,
-    });
-    const uniforms = {
-      uLeafA: { value: col(pal.a) },
-      uLeafB: { value: col(pal.b) },
-      uLeafUnder: { value: col(pal.under) },
-      uUnderAmt: { value: pal.underAmt },
-      uAutA: { value: col(pal.autumnA) },
-      uAutB: { value: col(pal.autumnB) },
-      uTwig: { value: col(pal.twig) },
-      uTransmit: { value: col(pal.transmit) },
-      uTransAmt: { value: pal.translucency },
-      uBare: id === 'blueSpruce' ? { value: 0 } : BARE,
-    };
-    m.onBeforeCompile = (shader) => {
-      patchVertex(shader, def.flutter, lv);
-      Object.assign(shader.uniforms, uniforms);
-      shader.vertexShader = '#define VEG_LEAF\n' + shader.vertexShader;
-      const lightsBegin = THREE.ShaderChunk.lights_fragment_begin.replaceAll(
-        'RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );',
-        'RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );\n\t\tvegTranslucency( directLight, geometryNormal, geometryViewDir, material.diffuseColor, reflectedLight );',
-      );
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\n${FRAG_PARS}\n${LEAF_FRAG_PARS}`)
-        .replace('void main() {', `${LEAF_FUNCS}\nvoid main() {`)
-        .replace('#include <map_fragment>', LEAF_MAP)
-        .replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', '') + LEAF_NORMAL)
-        .replace('#include <lights_fragment_begin>', lightsBegin)
-        .replace('#include <aomap_fragment>', `#include <aomap_fragment>\n${LEAF_AO}`);
-    };
-    m.customProgramCacheKey = () => 'veg-leaf';
-    leaves.push(m);
-    const dm = new THREE.MeshDepthMaterial({ map: atlas, alphaTest: 0.5, side: THREE.DoubleSide });
-    dm.onBeforeCompile = (shader) => {
-      patchVertex(shader, def.flutter, lv);
-      shader.vertexShader = '#define VEG_LEAF\n' + shader.vertexShader;
-    };
-    dm.customProgramCacheKey = () => 'veg-leaf-depth';
-    leafDepth.push(dm);
-  }
-  const bs = barkSet(def.bark);
-  const bark = new THREE.MeshStandardMaterial({
-    map: bs.map,
-    normalMap: bs.normal,
-    roughnessMap: bs.rough,
-    color: col(def.barkColor).multiplyScalar(1.55),
-    roughness: 1,
-    metalness: 0,
-  });
+const speciesUniforms = {
+  uVegLods: { value: LOD_KEEP.map((_, i) => lodVector(i, LOD_KEEP)) },
+  uVegFlutters: each((d) => d.flutter),
+  uLeafAS: each((d) => col(d.palette.a)),
+  uLeafBS: each((d) => col(d.palette.b)),
+  uLeafUnderS: each((d) => col(d.palette.under)),
+  uUnderAmtS: each((d) => d.palette.underAmt),
+  uAutAS: each((d) => col(d.palette.autumnA)),
+  uAutBS: each((d) => col(d.palette.autumnB)),
+  uTwigS: each((d) => col(d.palette.twig)),
+  uTransmitS: each((d) => col(d.palette.transmit)),
+  uTransAmtS: each((d) => d.palette.translucency),
+  uBareS: each((_, id) => (id === 'blueSpruce' ? 0 : 1)),
+  uBareF: BARE,
+  uLeafRoughS: each((d) => d.palette.roughness),
+  uBarkColS: each((d) => col(d.barkColor).multiplyScalar(1.55)),
+};
+
+/** `sp` / `lod` address meshes drawn one species and level at a time; batches carry both per draw. */
+function patchVertex(shader: THREE.WebGLProgramParametersWithUniforms, leaf: boolean, sp: number, lod: number): void {
+  Object.assign(shader.uniforms, vegUniforms, speciesUniforms, { uVegSp: { value: sp }, uVegLodI: { value: lod } });
+  shader.vertexShader =
+    (leaf ? '#define VEG_LEAF\n' : '') +
+    `#define VEG_NS ${NS}\n` +
+    shader.vertexShader
+      .replace('#include <common>', `#include <common>\n${VERT_PARS}`)
+      .replace('#include <batching_vertex>', VERT_BATCH)
+      .replace('#include <begin_vertex>', VERT_BEGIN);
+  shader.fragmentShader = `#define VEG_NS ${NS}\n` + shader.fragmentShader;
+}
+
+function leafMaterial(sp: number, lod: number): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ map: leafAtlas(), alphaTest: 0.5, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 1, metalness: 0 });
+  m.onBeforeCompile = (shader) => {
+    patchVertex(shader, true, sp, lod);
+    const lightsBegin = THREE.ShaderChunk.lights_fragment_begin.replaceAll(
+      'RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );',
+      'RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );\n\t\tvegTranslucency( directLight, geometryNormal, geometryViewDir, material.diffuseColor, reflectedLight );',
+    );
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\n${FRAG_PARS}\n${LEAF_FRAG_PARS}\nuniform float uLeafRoughS[VEG_NS];`)
+      .replace('void main() {', `${LEAF_FUNCS}\nvoid main() {`)
+      .replace('#include <map_fragment>', LEAF_MAP)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = uLeafRoughS[ int( vVegSp + 0.5 ) ];')
+      .replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', '') + LEAF_NORMAL)
+      .replace('#include <lights_fragment_begin>', lightsBegin)
+      .replace('#include <aomap_fragment>', `#include <aomap_fragment>\n${LEAF_AO}`);
+  };
+  m.customProgramCacheKey = () => 'veg-leaf';
+  return m;
+}
+
+function leafDepthMaterial(sp: number, lod: number): THREE.MeshDepthMaterial {
+  const dm = new THREE.MeshDepthMaterial({ map: leafAtlas(), alphaTest: 0.5, side: THREE.DoubleSide });
+  dm.onBeforeCompile = (shader) => patchVertex(shader, true, sp, lod);
+  dm.customProgramCacheKey = () => 'veg-leaf-depth';
+  return dm;
+}
+
+function barkMaterial(kind: BarkKind, sp: number): THREE.MeshStandardMaterial {
+  const bs = barkSet(kind);
+  const bark = new THREE.MeshStandardMaterial({ map: bs.map, normalMap: bs.normal, roughnessMap: bs.rough, roughness: 1, metalness: 0 });
   bark.normalScale.set(1.2, 1.2);
   bark.onBeforeCompile = (shader) => {
-    patchVertex(shader, 0, new THREE.Vector4(1e5, 1e5 + 1, 2, 1));
+    patchVertex(shader, false, sp, 3);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${FRAG_PARS}`)
-      .replace('#include <map_fragment>', BARK_MAP)
+      .replace('#include <common>', `#include <common>\n${FRAG_PARS}\nuniform vec3 uBarkColS[VEG_NS];`)
+      .replace('#include <map_fragment>', `diffuseColor.rgb *= uBarkColS[ int( vVegSp + 0.5 ) ];\n${BARK_MAP}`)
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>\n${BARK_AO}`);
   };
   bark.customProgramCacheKey = () => 'veg-bark';
-  const barkDepth = new THREE.MeshDepthMaterial();
-  barkDepth.onBeforeCompile = (shader) => patchVertex(shader, 0, new THREE.Vector4(1e5, 1e5 + 1, 2, 1));
-  barkDepth.customProgramCacheKey = () => 'veg-bark-depth';
-  const out = { leaves, leafDepth, bark, barkDepth };
-  matCache.set(id, out);
-  return out;
+  return bark;
+}
+
+function barkDepthMaterial(): THREE.MeshDepthMaterial {
+  const m = new THREE.MeshDepthMaterial();
+  m.onBeforeCompile = (shader) => patchVertex(shader, false, 0, 3);
+  m.customProgramCacheKey = () => 'veg-bark-depth';
+  return m;
+}
+
+export type BarkKind = Parameters<typeof barkSet>[0];
+
+export interface SpeciesMaterials {
+  leaves: THREE.MeshStandardMaterial;
+  leafDepth: THREE.MeshDepthMaterial;
+  bark: THREE.MeshStandardMaterial;
+  barkDepth: THREE.MeshDepthMaterial;
+}
+
+const matCache = new Map<string, SpeciesMaterials>();
+/** Materials for drawing one species at one level (plain or instanced meshes). */
+export function speciesMaterials(id: SpeciesId, lod: number): SpeciesMaterials {
+  const key = `${id}:${lod}`;
+  let m = matCache.get(key);
+  if (!m) {
+    const sp = SPECIES_IDS.indexOf(id);
+    m = { leaves: leafMaterial(sp, lod), leafDepth: leafDepthMaterial(sp, lod), bark: barkMaterial(SPECIES[id].bark, sp), barkDepth: barkDepthMaterial() };
+    matCache.set(key, m);
+  }
+  return m;
+}
+
+let batch: { leaves: THREE.MeshStandardMaterial; leafDepth: THREE.MeshDepthMaterial; barkDepth: THREE.MeshDepthMaterial } | null = null;
+const batchBark = new Map<BarkKind, THREE.MeshStandardMaterial>();
+/** Materials shared by every species in a multi-draw batch. */
+export function batchMaterials(): NonNullable<typeof batch> & { bark(kind: BarkKind): THREE.MeshStandardMaterial } {
+  batch ??= { leaves: leafMaterial(0, 0), leafDepth: leafDepthMaterial(0, 0), barkDepth: barkDepthMaterial() };
+  return {
+    ...batch,
+    bark(kind) {
+      let m = batchBark.get(kind);
+      if (!m) batchBark.set(kind, (m = barkMaterial(kind, 0)));
+      return m;
+    },
+  };
 }

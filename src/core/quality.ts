@@ -49,10 +49,17 @@ const HITCH_S = 0.2;
 /** Time after a start, resume or change before frame times count. */
 const SETTLE_S = 4;
 
+/** A drop must raise the frame rate at least this much, or it is taken back. */
+const GAIN = 1.06;
+
 /**
  * Automatic quality. Resolution goes first, in small steps nobody notices;
  * a tier (which changes shadows and lighting) only goes when the lowest
  * resolution still cannot hold the frame rate. It climbs back the same way.
+ *
+ * Every drop is a trial. If the frame rate stays where it was, something else
+ * is the bottleneck (a slow processor, another program), a worse picture buys
+ * nothing, and the drop is undone and not tried again.
  */
 export class AutoQuality {
   enabled = true;
@@ -63,6 +70,12 @@ export class AutoQuality {
   private fast = 0;
   /** Tiers that proved too heavy are not tried again this session. */
   private ceiling: number = TIER_ORDER.length - 2;
+  /** The drop being tried: what it replaced and the frame rate it has to beat. */
+  private trial: { tier: Tier; scale: number; fps: number } | null = null;
+  /** Fewer pixels made no difference at this tier. */
+  private pixelsFree = false;
+  /** Tiers below this one made no difference. */
+  private floor = 0;
 
   reset(): void {
     this.settle = SETTLE_S;
@@ -86,11 +99,25 @@ export class AutoQuality {
     this.slow = fps < 48 ? this.slow + dt : 0;
     this.fast = fps > 56 ? this.fast + dt : 0;
     if (this.slow > 2) {
-      if (step < SCALES.length - 1) {
+      const was = this.trial;
+      this.trial = null;
+      if (was && fps < was.fps * GAIN) {
+        const tierChanged = was.tier !== this.current;
+        if (tierChanged) this.floor = TIER_ORDER.indexOf(was.tier);
+        this.pixelsFree = true;
+        this.current = was.tier;
+        this.scale = was.scale;
+        return this.change(tierChanged);
+      }
+      const now = { tier: this.current, scale: this.scale, fps };
+      if (!this.pixelsFree && step < SCALES.length - 1) {
+        this.trial = now;
         this.scale = SCALES[step + 1];
         return this.change(false);
       }
-      if (idx > 0) {
+      if (idx > this.floor) {
+        this.trial = now;
+        this.pixelsFree = false;
         this.ceiling = Math.min(this.ceiling, idx - 1);
         this.current = TIER_ORDER[idx - 1];
         this.scale = 1;
@@ -99,6 +126,8 @@ export class AutoQuality {
       this.slow = 0;
     }
     if (this.fast > 8) {
+      this.trial = null;
+      this.pixelsFree = false;
       if (step > 0) {
         this.scale = SCALES[step - 1];
         return this.change(false);
