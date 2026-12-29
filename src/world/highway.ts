@@ -7,7 +7,7 @@
  *    ~0.25 m top, control joints every 6 m, grime and tyre scuffs low down.
  *  - 13 m galvanised light poles standing on the Tall Wall every ~55 m with a
  *    davit arm over the lanes and a flat LED / leftover HPS luminaire (night:
- *    glowing lens + an additive light pool on the road, mixed 4000 K white
+ *    glowing lens + its light in the shared lamp field, mixed 4000 K white
  *    and sodium amber like the real corridor).
  *  - Precast noise walls behind the right shoulder: 3.8–5 m panels slotted
  *    between steel H-posts at 4.8 m centres, vertically fluted, warm beige or
@@ -29,6 +29,7 @@
 
 import * as THREE from 'three';
 import { nearestOnPolyline, polylineAt } from '../core/math';
+import { addFieldLamp } from '../render/lampField';
 import { HWY } from './far/geo';
 import type { EdgeRT, RoadNetwork } from './network';
 
@@ -239,25 +240,6 @@ function tallWallTexture(): THREE.DataTexture {
   return tallTexCache;
 }
 
-let poolTexCache: THREE.DataTexture | null = null;
-
-function poolTexture(): THREE.DataTexture {
-  if (poolTexCache) return poolTexCache;
-  const N = 64;
-  const d = new Uint8Array(N * N * 4);
-  for (let y = 0; y < N; y++)
-    for (let x = 0; x < N; x++) {
-      const r = Math.hypot((x + 0.5) / N - 0.5, (y + 0.5) / N - 0.5) * 2;
-      // cobra-head throw: bright core, long soft skirt
-      const a = Math.max(0, 1 - r) ** 2.2;
-      const i = (y * N + x) * 4;
-      d[i] = d[i + 1] = d[i + 2] = Math.round(a * 255);
-      d[i + 3] = 255;
-    }
-  poolTexCache = dataTex(N, N, d, false);
-  poolTexCache.wrapS = poolTexCache.wrapT = THREE.ClampToEdgeWrapping;
-  return poolTexCache;
-}
 
 /* ------------------------------------------------------------------ */
 /* geometry builders                                                   */
@@ -661,7 +643,6 @@ export function buildHighwayDressing(net: RoadNetwork, express: RoadNetwork, gro
   const posts: THREE.Matrix4[] = [];
   const poles: THREE.Matrix4[] = [];
   const lampCol: THREE.Color[] = [];
-  const pools: THREE.Matrix4[] = [];
 
   const beige = new THREE.Color(0xb8aa92);
   const grey = new THREE.Color(0x9e9c96);
@@ -674,8 +655,6 @@ export function buildHighwayDressing(net: RoadNetwork, express: RoadNetwork, gro
   const v = new THREE.Vector3();
   const one = new THREE.Vector3(1, 1, 1);
   const up = new THREE.Vector3(0, 1, 0);
-  const flat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
-  const poolScale = new THREE.Vector3(26, 26, 1);
 
   for (const e of [...mainlineEdges(net), ...mainlineEdges(express).filter((x) => !x.def.via?.length)]) {
     // noise wall behind the right shoulder, broken around ramps
@@ -707,9 +686,8 @@ export function buildHighwayDressing(net: RoadNetwork, express: RoadNetwork, gro
         // light pool on the road, centred a little beyond the head
         const hx = wx - f.nx * (ARM + 1.8);
         const hz = wz - f.nz * (ARM + 1.8);
-        v.set(hx, f.y + 0.045, hz);
-        m.compose(v, flat, poolScale);
-        pools.push(m.clone());
+        const lamp = lampCol[lampCol.length - 1];
+        addFieldLamp({ x: hx, z: hz, h: 13, power: 0.8, warm: lamp === hps ? 0.75 : 0, reach: 60, falloff: 1.05 });
       }
     }
   }
@@ -773,28 +751,6 @@ export function buildHighwayDressing(net: RoadNetwork, express: RoadNetwork, gro
   lensMesh.name = 'hwyLightLenses';
   root.add(poleMesh, lensMesh);
 
-  const poolMat = new THREE.MeshBasicMaterial({
-    color: 0xffffff,
-    map: poolTexture(),
-    transparent: true,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
-    fog: true,
-  });
-  const poolMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), poolMat, Math.max(1, pools.length));
-  pools.forEach((mm, i) => {
-    poolMesh.setMatrixAt(i, mm);
-    poolMesh.setColorAt(i, lampCol[i]);
-  });
-  poolMesh.count = pools.length;
-  poolMesh.computeBoundingSphere();
-  poolMesh.name = 'hwyLightPools';
-  poolMesh.renderOrder = 2;
-  poolMesh.visible = false;
-  root.add(poolMesh);
 
   // transmission line down the middle of the corridor; no tower on a ramp or loop
   buildHydroCorridor(root, (HWY.zEB + HWY.zWB) / 2, (x) => Math.abs(Math.abs(x) - (HWY.loopX + HWY.loopOuter) / 2) < 90);
@@ -802,8 +758,6 @@ export function buildHighwayDressing(net: RoadNetwork, express: RoadNetwork, gro
   const setNight = (f: number): void => {
     // by day a grey diffuser in shade; at night an HDR glow the bloom picks up
     lensMat.color.setScalar(0.18 + f * 7);
-    poolMat.opacity = f * 0.55;
-    poolMesh.visible = f > 0.02;
   };
   setNight(0);
   return { setNight };

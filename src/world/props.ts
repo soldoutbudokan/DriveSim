@@ -405,8 +405,8 @@ export function buildProps(net: RoadNetwork, collision: CollisionWorld, seed = 2
   furn.signPost(-500, -373, 0, Math.PI / 2 + Math.PI, 'guide401', 'EAST', 1.1, 3.4);
   furn.signPost(-350, -437, 0, (3 * Math.PI) / 4 + Math.PI, 'merge', '', 0.7);
   furn.signPost(-80, -448, 0, Math.PI / 2 + Math.PI, 'hov', '', 0.7);
-  furn.gantry(-60, -460, Math.PI / 2, 16, [{ kind: 'exit', text: 'EXIT 12 · 500 m', at: 4, w: 4.2 }, { kind: 'guide401', text: 'EAST', at: -4, w: 3.2 }]);
-  furn.gantry(150, -462, Math.PI / 2, 18, [{ kind: 'exit', text: 'EXIT 12', at: 6, w: 4.2 }]);
+  furn.gantry(-60, -460, Math.PI / 2, 18, [{ lines: ['McCaul Ave', 'EXIT 12     500 m'], at: -4.6, w: 5.4 }, { lines: ['EAST', 'Collectors'], shield: '401', at: 3.4, w: 5 }]);
+  furn.gantry(150, -462, Math.PI / 2, 18, [{ lines: ['McCaul Ave', 'EXIT 12     \u2197'], at: -4.6, w: 5.4 }]);
   furn.signPost(248, -451, 0, Math.PI / 2 + Math.PI, 'max', '60', 0.5);
   furn.signPost(594, 130, 0, Math.PI, 'hill', '10%', 0.6);
   furn.signPost(-594, 368, 0, 0, 'deadEnd', '', 0.55);

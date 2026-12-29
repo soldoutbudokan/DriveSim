@@ -31,6 +31,8 @@ texture.clone = () => texture;
 const params = { value: new Float32Array([0, 0, 0, 0]) };
 
 export interface FieldLamp {
+  /** 1.7 for a street lamp's own pool; lower for highway optics that throw along the road. */
+  falloff?: number;
   x: number;
   z: number;
   /** Mounting height above the street (m). */
@@ -60,7 +62,7 @@ export function addFieldLamp(l: FieldLamp): void {
       const q = 1 - r2 / (l.reach * l.reach);
       if (q <= 0) continue;
       // intensity toward a point r away and h below, normalised to 1 right under the lamp
-      const e = l.power * Math.pow(h2 / (h2 + r2), 1.7) * q;
+      const e = l.power * Math.pow(h2 / (h2 + r2), l.falloff ?? 1.7) * q;
       const k = (j * W + i) * 4;
       const d = Math.sqrt(r2 + h2);
       acc[k] += (dx / d) * e;

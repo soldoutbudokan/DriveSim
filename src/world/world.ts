@@ -17,6 +17,7 @@ import { buildRoadGeometry, type RoadGroup } from './geometry';
 import { junctionPaved } from './road/layout';
 import { ROAD_CANYON_AMBIENT } from './road/surfaces';
 import { SignalSystem, type LightState } from './signals';
+import { finishLampField } from '../render/lampField';
 import { cutGroundUnderRoads } from './road/groundMask';
 import { buildProps, type PropsResult } from './props';
 import { ExpressTraffic, expressNetwork } from './express';
@@ -76,6 +77,7 @@ export class CityWorld implements WorldBase {
     this.group.add(this.express.group);
     this.far = buildFarCity(this.net, express);
     this.group.add(this.far.group);
+    finishLampField(); // the 401's lamps joined after the city's
     const t4 = performance.now();
     console.info(`DriveSim world built in ${Math.round(t4 - t0)} ms (network ${Math.round(t1 - t0)}, roads ${Math.round(t2 - t1)}, signals ${Math.round(t3 - t2)}, props ${Math.round(t4 - t3)})`);
 

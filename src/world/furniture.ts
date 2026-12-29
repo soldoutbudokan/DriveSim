@@ -115,6 +115,56 @@ export interface PoleRef {
 
 const WIRE_R = 0.012;
 
+/** An Ontario freeway guide panel: green, white border, destination lines, crown shield. */
+function guidePanel(lines: string[], shield?: string): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 1024;
+  c.height = 120 + lines.length * 128;
+  const g = c.getContext('2d')!;
+  const F = '"Overpass", "Highway Gothic", "Arial Narrow", Arial, sans-serif';
+  g.fillStyle = '#0a6b3d';
+  g.fillRect(0, 0, c.width, c.height);
+  g.strokeStyle = '#f2f4f0';
+  g.lineWidth = 12;
+  g.beginPath();
+  g.roundRect(16, 16, c.width - 32, c.height - 32, 40);
+  g.stroke();
+  g.fillStyle = '#f2f4f0';
+  g.textBaseline = 'middle';
+  let x0 = 0;
+  if (shield) {
+    // King's Highway shield: white crest, black number
+    const cx = 170;
+    const cy = c.height / 2;
+    const r = Math.min(110, c.height * 0.34);
+    g.beginPath();
+    g.moveTo(cx - r, cy - r * 0.75);
+    g.quadraticCurveTo(cx, cy - r * 1.15, cx + r, cy - r * 0.75);
+    g.lineTo(cx + r, cy + r * 0.1);
+    g.quadraticCurveTo(cx + r * 0.9, cy + r * 0.8, cx, cy + r * 1.15);
+    g.quadraticCurveTo(cx - r * 0.9, cy + r * 0.8, cx - r, cy + r * 0.1);
+    g.closePath();
+    g.fill();
+    g.fillStyle = '#111';
+    g.textAlign = 'center';
+    g.font = `700 ${Math.round(r * 0.85)}px ${F}`;
+    g.fillText(shield, cx, cy);
+    g.fillStyle = '#f2f4f0';
+    x0 = 270;
+  }
+  g.textAlign = 'center';
+  lines.forEach((t, i) => {
+    let px = 104;
+    do g.font = `600 ${px}px ${F}`;
+    while (g.measureText(t).width > c.width - 110 - x0 && (px -= 4) > 40);
+    g.fillText(t, (c.width + x0) / 2, 60 + 128 * (i + 0.5) + 6);
+  });
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
 export class Furniture {
   readonly batch = new GeoBatch();
   readonly group = new THREE.Group();
@@ -443,7 +493,7 @@ export class Furniture {
   }
 
   /** Overhead sign gantry across a road. */
-  gantry(x: number, z: number, heading: number, span: number, signs: Array<{ kind: SignKind; text: string; at: number; w: number }>, y = 0): void {
+  gantry(x: number, z: number, heading: number, span: number, signs: Array<{ lines: string[]; shield?: string; at: number; w: number }>, y = 0): void {
     const b = this.batch;
     const H = 7.5;
     const L = (dx: number): [number, number] => [x + Math.cos(heading) * dx, z - Math.sin(heading) * dx];
@@ -452,21 +502,46 @@ export class Furniture {
       b.add('concrete', new THREE.BoxGeometry(1.2, 1.0, 1.2), px, y + 0.5, pz, heading);
       b.add('galv', new THREE.CylinderGeometry(0.22, 0.28, H, 10), px, y + H / 2, pz);
     }
-    b.add('galv', new THREE.BoxGeometry(span + 0.6, 0.9, 0.9), x, y + H + 0.3, z, heading);
-    for (let i = 0; i < Math.floor(span / 1.5); i++) {
-      const [px, pz] = L(-span / 2 + 0.75 + i * 1.5);
-      b.add('galv', new THREE.BoxGeometry(0.08, 0.9, 0.08), px, y + H + 0.3, pz, heading, 1, 1, 1, 0, 0.6);
+    // open box truss: four chords, verticals and alternating diagonals
+    const HT = 1.2;
+    const nd = (d: number): [number, number] => [Math.sin(heading) * d, Math.cos(heading) * d];
+    for (const d of [-0.45, 0.45]) {
+      const [ox, oz] = nd(d);
+      for (const e of [-1, 1]) b.add('galv', new THREE.BoxGeometry(span + 0.8, 0.13, 0.13), x + ox, y + H + 0.3 + (e * HT) / 2, z + oz, heading);
+      const n = Math.round(span / 1.5);
+      const bay = span / n;
+      for (let i = 0; i <= n; i++) {
+        const [px, pz] = L(-span / 2 + i * bay);
+        b.add('galv', new THREE.BoxGeometry(0.07, HT, 0.07), px + ox, y + H + 0.3, pz + oz, heading);
+        if (i === n) break;
+        const [qx, qz] = L(-span / 2 + (i + 0.5) * bay);
+        const diag = new THREE.BoxGeometry(Math.hypot(bay, HT), 0.06, 0.06).rotateZ((i % 2 ? 1 : -1) * Math.atan2(HT, bay));
+        b.add('galv', diag, qx + ox, y + H + 0.3, qz + oz, heading);
+      }
+    }
+    for (let i = 0; i <= Math.round(span / 3); i++) {
+      const [px, pz] = L(-span / 2 + (i * span) / Math.round(span / 3));
+      for (const e of [-1, 1]) b.add('galv', new THREE.BoxGeometry(0.07, 0.07, 0.9), px, y + H + 0.3 + (e * HT) / 2, pz, heading);
     }
     for (const s of signs) {
       const [px, pz] = L(s.at);
-      const t = signTexture(s.kind, s.text);
+      const t = guidePanel(s.lines, s.shield);
       const aspect = (t.image as HTMLCanvasElement).height / (t.image as HTMLCanvasElement).width;
-      const mat = new THREE.MeshStandardMaterial({ map: t, roughness: 0.5 });
+      // retroreflective sheeting: by night it holds a little of the headlights' light
+      const mat = new THREE.MeshStandardMaterial({ map: t, emissiveMap: t, emissive: 0xffffff, emissiveIntensity: 0.05, roughness: 0.5 });
       const face = new THREE.Mesh(new THREE.PlaneGeometry(s.w, s.w * aspect), mat);
-      face.position.set(px, y + H - (s.w * aspect) / 2 + 0.2, pz);
+      // hung on brackets in front of the truss, on the side the traffic comes from
+      const nx = -Math.sin(heading);
+      const nz = -Math.cos(heading);
+      const cy = y + H + 0.3;
+      face.position.set(px + nx * 0.66, cy, pz + nz * 0.66);
       face.rotation.y = heading + Math.PI;
       this.group.add(face);
-      b.add('poleDark', new THREE.BoxGeometry(s.w, s.w * aspect, 0.06), px, y + H - (s.w * aspect) / 2 + 0.2, pz, heading);
+      b.add('galv', new THREE.BoxGeometry(s.w, s.w * aspect, 0.05), px + nx * 0.62, cy, pz + nz * 0.62, heading);
+      for (const k of [-0.36, 0, 0.36]) {
+        const [bx, bz] = L(s.at + k * s.w);
+        b.add('galv', new THREE.BoxGeometry(0.09, s.w * aspect * 0.96, 0.12), bx + nx * 0.53, cy, bz + nz * 0.53, heading);
+      }
     }
   }
 
@@ -641,7 +716,8 @@ export class Furniture {
     for (const p of this.pools) pools.push({ x: p.x, z: p.z, dx: 1, dz: 0, ra: p.r, rb: p.r, yRoad: p.y - 0.03, color: POOL_COLOR.led, strength: 0.7 });
     for (const p of pools) {
       const small = p.ra < 8;
-      addFieldLamp({ x: p.x, z: p.z, h: small ? 4.4 : p.ra > 20 ? 14 : 8.6, power: (p.strength ?? 1) * (small ? 0.9 : 1), warm: p.color === POOL_COLOR.hps ? 1 : 0, reach: small ? 15 : Math.max(26, p.ra * 1.6) });
+      const hwy = p.ra > 14;
+      addFieldLamp({ x: p.x, z: p.z, h: small ? 4.4 : hwy ? 14 : 8.6, power: (p.strength ?? 1) * (small ? 0.9 : hwy ? 0.75 : 1), warm: hwy ? 0.18 : p.color === POOL_COLOR.hps ? 1 : 0, reach: small ? 15 : hwy ? 62 : Math.max(26, p.ra * 1.6), falloff: hwy ? 1.05 : undefined });
     }
     parent.add(this.group);
     return { group: this.group, nightMats, poolMat: null };
