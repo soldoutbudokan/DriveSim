@@ -21,6 +21,7 @@
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { GeoBatch } from './batch';
 import type { CollisionWorld } from '../physics/collision';
 import type { EdgeRT, RoadNetwork } from './network';
 import { polylineAt } from '../core/math';
@@ -376,27 +377,14 @@ function materials(): Map<PartKey, THREE.Material> {
 }
 
 class PartBatch {
-  private lists = new Map<string, { mat: THREE.Material; geos: THREE.BufferGeometry[] }>();
+  private batch = new GeoBatch();
+  private mats = new Map<string, THREE.Material>();
   add(key: string, mat: THREE.Material, geo: THREE.BufferGeometry, m: THREE.Matrix4): void {
-    const g = (geo.index ? geo.toNonIndexed() : geo.clone()).applyMatrix4(m);
-    for (const name of Object.keys(g.attributes)) if (name !== 'position' && name !== 'normal' && name !== 'uv') g.deleteAttribute(name);
-    if (!g.getAttribute('uv')) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.getAttribute('position').count * 2), 2));
-    let l = this.lists.get(key);
-    if (!l) this.lists.set(key, (l = { mat, geos: [] }));
-    l.geos.push(g);
+    this.mats.set(key, mat);
+    this.batch.addM(key, geo, m);
   }
   build(group: THREE.Group): void {
-    for (const [key, { mat, geos }] of this.lists) {
-      const merged = mergeGeometries(geos, false);
-      if (!merged) continue;
-      merged.computeBoundingSphere();
-      const mesh = new THREE.Mesh(merged, mat);
-      mesh.name = `overhead-${key}`;
-      mesh.castShadow = key !== 'lens';
-      mesh.receiveShadow = true;
-      group.add(mesh);
-    }
-    this.lists.clear();
+    this.batch.build(this.mats, group);
   }
 }
 

@@ -11,6 +11,7 @@
  */
 
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { setSnowCover } from '../render/snowCover';
 import { setBareTrees } from './veg/foliage';
 import { mulberry32, polylineAt, nearestOnPolyline, type V2 } from '../core/math';
@@ -419,9 +420,6 @@ export function buildProps(net: RoadNetwork, collision: CollisionWorld, seed = 2
   const kg5 = net.edges.get('kg5');
   if (kg5?.def.closureF) {
     const [s0, s1] = kg5.def.closureF;
-    const coneGeo = new THREE.ConeGeometry(0.2, 0.7, 10);
-    const coneMat = new THREE.MeshStandardMaterial({ color: 0xff6a1e, roughness: 0.6 });
-    const bandMat = new THREE.MeshStandardMaterial({ color: 0xf4f4f0, roughness: 0.6 });
     const laneOff = -(kg5.def.lanesF - 0.5) * LANE_W.city;
     let i = 0;
     for (let s = s0 - 28; s <= s1; s += 7) {
@@ -430,16 +428,9 @@ export function buildProps(net: RoadNetwork, collision: CollisionWorld, seed = 2
       const off = laneOff + (1 - taper) * LANE_W.city * 0.9 - 0.2 * taper;
       const px = smp.point.x + smp.dir.z * (off + LANE_W.city / 2 - 0.4);
       const pz = smp.point.z - smp.dir.x * (off + LANE_W.city / 2 - 0.4);
-      const cone = new THREE.Group();
-      const body = new THREE.Mesh(coneGeo, coneMat);
-      body.position.y = 0.35;
-      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.15, 0.1, 10), bandMat);
-      band.position.y = 0.45;
-      const base = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.05, 0.5), coneMat);
-      base.position.y = 0.025;
-      cone.add(body, band, base);
+      const cone = new THREE.Mesh(coneMerged(), conePaint);
       cone.position.set(px, 0.02, pz);
-      body.castShadow = true;
+      cone.castShadow = true;
       group.add(cone);
       const collider: CircleCollider = { x: px, z: pz, r: 0.32, tag: 'cone', ref: i++ };
       collision.addCircle(collider);
@@ -538,4 +529,24 @@ function pathSlab(w: number, d: number): THREE.BufferGeometry {
   const uv = g.getAttribute('uv') as THREE.BufferAttribute;
   for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * w, uv.getY(i) * d);
   return g;
+}
+
+const conePaint = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.6 });
+let coneGeo: THREE.BufferGeometry | null = null;
+/** Traffic cone with its reflective collar and base, one mesh. */
+function coneMerged(): THREE.BufferGeometry {
+  if (coneGeo) return coneGeo;
+  const part = (g: THREE.BufferGeometry, y: number, hex: number): THREE.BufferGeometry => {
+    const c = new THREE.Color(hex);
+    const n = g.getAttribute('position').count;
+    g.translate(0, y, 0);
+    g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: n * 3 }, (_, i) => [c.r, c.g, c.b][i % 3]), 3));
+    return g;
+  };
+  coneGeo = mergeGeometries([
+    part(new THREE.CylinderGeometry(0.03, 0.17, 0.7, 14), 0.35, 0xf2571a),
+    part(new THREE.CylinderGeometry(0.083, 0.113, 0.13, 14), 0.44, 0xe8e8e2),
+    part(new THREE.BoxGeometry(0.42, 0.045, 0.42), 0.022, 0x26241f),
+  ])!;
+  return coneGeo;
 }

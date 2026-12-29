@@ -13,6 +13,7 @@ import { cityUniforms } from '../world/city/cityMaterial';
 import { Cockpit, DRIVER_EYE } from '../vehicle/cockpit';
 import { TreeField } from '../world/veg/field';
 import { WetMirror } from '../render/wetMirror';
+import { updateLod } from '../render/lodDraw';
 import { fogUniforms } from '../render/atmoFog';
 import { SunShadows } from '../render/sunShadows';
 import { PostStack, type ToneMap } from '../render/postStack';
@@ -600,6 +601,7 @@ export class Engine {
         this.probeWasOn = probeOn;
       }
       this.scene.environmentIntensity = 1.0;
+      updateLod(cp);
       this.world.viewFrom?.(cp.x, cp.z);
       this.world.setNight?.(this.sky.nightFactor);
       this.world.setWetness?.(this.weather.wetness);

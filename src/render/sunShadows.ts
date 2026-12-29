@@ -17,6 +17,17 @@
 
 import * as THREE from 'three';
 
+/**
+ * Layer for objects drawn only into shadow maps. three tests the main
+ * camera's layers in the shadow pass, but only after it has gathered the
+ * objects for the main pass, so switching the layer on in between shows
+ * these to the sun and to nobody else.
+ */
+export const SHADOW_LAYER = 7;
+/** Which cascades an object casts into: userData.cascades = bit mask (1 near, 2 mid, 4 far). */
+export const NEAR_CASCADES = 0b011;
+export const FAR_CASCADE = 0b100;
+
 /** x,y: near/mid split and blend; z,w: mid/far split and blend. A split of 0 disables the cascade beyond it. */
 export const cascadeUniforms = {
   uSunCascade: { value: new Float32Array([26, 6, 85, 14]) },
@@ -111,6 +122,8 @@ export class SunShadows {
   ];
   /** Frames between re-renders of each cascade. */
   private static readonly EVERY = [1, 2, 6];
+  /** The camera whose layers the shadow pass reads. */
+  private view: THREE.Camera | null = null;
   private frame = 0;
   private stale = true;
   private readonly lastCam = new THREE.Vector3(1e9, 0, 0);
@@ -126,6 +139,25 @@ export class SunShadows {
     const normalBias = [0.016, 0.04, 0.14];
     const radius = [2.0, 1.5, 1.2];
     lights.forEach((l, i) => {
+      // the far cascade only needs what throws a shadow across a street 100 m
+      // away: skip hardware, people and other small casters
+      const f = l.shadow.getFrustum();
+      const base = f.intersectsObject.bind(f);
+      f.intersectsObject = (o) => {
+        const mask = o.userData.cascades as number | undefined;
+        if (mask !== undefined) return (mask & (1 << i)) !== 0 && (!o.userData.unbounded ? base(o) : true);
+        if (i === 2) {
+          const m = o as THREE.Mesh;
+          if (m.name.startsWith('kit:')) return false;
+          const s = m.geometry?.boundingSphere;
+          if (s && s.radius <= 6) return false;
+        }
+        return base(o);
+      };
+      l.shadow.getFrustum = () => {
+        this.view?.layers.enable(SHADOW_LAYER);
+        return f;
+      };
       l.castShadow = true;
       l.shadow.camera.near = 1;
       l.shadow.autoUpdate = false;
@@ -174,6 +206,8 @@ export class SunShadows {
   /** Fit the shadow cameras that are due this frame; call once per frame before rendering. */
   update(camera: THREE.PerspectiveCamera, sunDir: THREE.Vector3): void {
     this.frame++;
+    this.view = camera;
+    camera.layers.disable(SHADOW_LAYER);
     camera.getWorldDirection(this.fwd);
     const force = this.stale || camera.position.distanceToSquared(this.lastCam) > 400 || sunDir.distanceToSquared(this.lastSun) > 1e-5;
     this.lastCam.copy(camera.position);
