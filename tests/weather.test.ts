@@ -24,7 +24,7 @@ describe('weather particle budgets', () => {
       expect(weather.gripMul).toBeCloseTo(0.74);
       weather.set('snow');
       weather.update(5, scene, 0, 0, 0, 0, 0);
-      const snowCount = Math.floor(1100 * TIERS[tier].particleScale);
+      const snowCount = Math.floor(9000 * TIERS[tier].particleScale);
       expect(snow.geometry.drawRange.count).toBe(snowCount);
       expect((snow.geometry.getAttribute('position') as THREE.BufferAttribute).updateRanges).toEqual([{ start: 0, count: snowCount * 3 }]);
       expect(weather.gripMul).toBeCloseTo(0.52);

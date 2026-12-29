@@ -307,7 +307,7 @@ export function facadeMaterial(): THREE.MeshStandardMaterial {
 }
 
 export function setFacadeNight(f: number): void {
-  nightUniform.value = f;
+  nightUniform.value = f * 0.6; // distant blocks sit back behind the street
 }
 
 /* ------------------------------------------------------------------ */
