@@ -101,27 +101,103 @@ function tint(g: THREE.BufferGeometry, c: number): THREE.BufferGeometry {
 function rig(): { cab: THREE.BufferGeometry; rest: THREE.BufferGeometry } {
   const cab: THREE.BufferGeometry[] = [];
   const rest: THREE.BufferGeometry[] = [];
-  // aero sleeper cab as a lofted profile (side view extruded, corners pulled in)
-  const prof: Array<[number, number]> = [
-    [6.1, 0.55], [10.9, 0.5], [11.15, 0.7], [11.1, 1.55], [10.6, 1.85], [9.3, 2.05], [8.55, 3.05], [7.9, 3.75], [6.1, 4.0],
-  ];
-  const sh = new THREE.Shape(prof.map(([z, y]) => new THREE.Vector2(z, y)));
-  const body = new THREE.ExtrudeGeometry(sh, { depth: 2.1, bevelEnabled: true, bevelSize: 0.16, bevelThickness: 0.2, bevelSegments: 2, steps: 1 });
-  body.translate(0, 0, -1.05).rotateY(-Math.PI / 2);
-  cab.push(tint(body.index ? body.toNonIndexed() : body, 0xffffff));
+  // conventional sleeper tractor (Cascadia proportions), lofted front to back:
+  // z, half width, bottom, top, corner exponent
+  const loft = (st: Array<[number, number, number, number, number]>, c: number): THREE.BufferGeometry => {
+    const N = 28;
+    const pos: number[] = [];
+    const idx: number[] = [];
+    const ring = ([z, w, y0, y1, e]: [number, number, number, number, number]): void => {
+      for (let i = 0; i <= N; i++) {
+        const t = (i / N) * Math.PI * 2 + Math.PI / 4;
+        const cx = Math.cos(t);
+        const sy = Math.sin(t);
+        pos.push(Math.sign(cx) * Math.abs(cx) ** (2 / e) * w, (y0 + y1) / 2 + (Math.sign(sy) * Math.abs(sy) ** (2 / e) * (y1 - y0)) / 2, z);
+      }
+    };
+    st.forEach(ring);
+    const R = N + 1;
+    for (let k = 0; k < st.length - 1; k++) for (let i = 0; i < N; i++) idx.push(k * R + i, k * R + i + 1, (k + 1) * R + i, k * R + i + 1, (k + 1) * R + i + 1, (k + 1) * R + i);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    // flat end caps, with their own vertices so the edge stays crisp
+    const body = g.toNonIndexed();
+    const P = Array.from(body.attributes.position.array);
+    const Nn = Array.from(body.attributes.normal.array);
+    for (const [k, f] of [[0, 1], [st.length - 1, -1]] as const) {
+      for (let i = 0; i < N; i++) {
+        const a = (k * R + (f > 0 ? i + 1 : i)) * 3;
+        const b = (k * R + (f > 0 ? i : i + 1)) * 3;
+        P.push(0, (st[k][2] + st[k][3]) / 2, st[k][0], pos[a], pos[a + 1], pos[a + 2], pos[b], pos[b + 1], pos[b + 2]);
+        for (let q = 0; q < 3; q++) Nn.push(0, 0, -f);
+      }
+    }
+    const out = new THREE.BufferGeometry();
+    out.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+    out.setAttribute('normal', new THREE.Float32BufferAttribute(Nn, 3));
+    return tint(out, c);
+  };
+  /** Flat panel through four points (counter-clockwise from outside). */
+  const quad = (p: number[][], c: number): THREE.BufferGeometry => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute([p[0], p[1], p[2], p[0], p[2], p[3]].flat(), 3));
+    g.computeVertexNormals();
+    return tint(g, c);
+  };
+  // sleeper and cab, the roof fairing sweeping up to the trailer's height
+  cab.push(loft([[5.95, 1.2, 0.95, 3.92, 9], [6.6, 1.23, 0.95, 3.94, 9], [7.4, 1.23, 0.95, 3.82, 8], [8.1, 1.22, 0.95, 3.55, 7], [8.62, 1.2, 0.95, 3.22, 7], [8.95, 1.18, 0.95, 2.86, 8], [9.28, 1.17, 0.95, 2.36, 9], [9.5, 1.15, 0.95, 2.02, 9]], 0xffffff));
+  // hood, narrowing and dropping to a rounded nose between the fenders
+  cab.push(loft([[9.4, 1.12, 0.9, 2.04, 6], [9.9, 1.05, 0.88, 1.96, 5], [10.5, 0.93, 0.82, 1.82, 5], [10.95, 0.84, 0.76, 1.66, 5], [11.13, 0.74, 0.74, 1.5, 4]], 0xffffff));
   const glass = 0x0a0d10;
-  // windshield and side glass sit just proud of the shell
-  const ws = new THREE.PlaneGeometry(2.0, 1.12).rotateX(-0.64).translate(0, 2.62, 9.14).toNonIndexed();
-  rest.push(tint(ws, glass));
-  for (const s of [1, -1]) {
-    rest.push(box(0.03, 0.72, 1.15, s * 1.255, 2.35, 8.25, glass));
-    rest.push(box(0.2, 0.55, 0.12, s * 1.55, 2.3, 9.05, 0x101112));
-    rest.push(box(0.36, 0.22, 0.1, s * 0.98, 1.15, 11.2, 0xe8eef2));
-    rest.push(box(0.12, 0.14, 0.03, s * 0.95, 1.0, -8.08, 0x9a0c0c));
-    rest.push(box(0.03, 0.62, 5.2, s * 1.24, 0.72, 0.4, 0xc9ccce)); // aero skirt
+  for (const e of [1, -1]) {
+    // each half of the wrapped windshield
+    rest.push(quad(e > 0 ? [[0.012, 2.13, 9.52], [1.08, 2.13, 9.43], [1.0, 3.02, 8.85], [0.012, 3.08, 8.89]] : [[-1.08, 2.13, 9.43], [-0.012, 2.13, 9.52], [-0.012, 3.08, 8.89], [-1.0, 3.02, 8.85]], glass));
+    rest.push(quad(e > 0 ? [[0.1, 2.135, 9.53], [0.9, 2.2, 9.42], [0.9, 2.235, 9.4], [0.1, 2.165, 9.515]] : [[-0.9, 2.2, 9.42], [-0.1, 2.135, 9.53], [-0.1, 2.165, 9.515], [-0.9, 2.235, 9.4]], 0x1b1c1e)); // wiper
+    const x = e * 1.232;
+    const side = (pts: Array<[number, number]>, c: number, out = 0): void => {
+      const q = pts.map(([z, y]) => [x + e * out, y, z]);
+      rest.push(quad(e > 0 ? q : [q[3], q[2], q[1], q[0]], c));
+    };
+    side([[9.2, 2.02], [8.1, 1.98], [8.1, 2.82], [8.72, 2.8]], glass); // door glass, raked with the pillar
+    side([[7.3, 2.25], [6.75, 2.25], [6.75, 2.72], [7.3, 2.72]], glass); // sleeper window
+    for (const z of [9.24, 8.02]) side([[z + 0.012, 1.02], [z - 0.012, 1.02], [z - 0.012, 2.9], [z + 0.012, 2.9]].map(([a, y]) => [a - (y > 2.1 && z > 9 ? (y - 2.1) * 0.62 : 0), y] as [number, number]), 0x202224); // door shut lines
+    rest.push(box(0.03, 0.04, 0.2, e * 1.25, 1.82, 8.2, 0xb9bdc0)); // handle
+    // fender over the steer wheel
+    const arch: Array<[number, number]> = [];
+    for (let i = 0; i <= 12; i++) arch.push([-Math.cos((i / 12) * Math.PI) * 0.74, Math.sin((i / 12) * Math.PI) * 0.74]);
+    const fs = new THREE.Shape();
+    fs.moveTo(-0.92, 0);
+    fs.quadraticCurveTo(-0.95, 1.02, 0.1, 1.02);
+    fs.quadraticCurveTo(1.05, 0.98, 1.2, 0.34);
+    fs.lineTo(1.16, 0);
+    for (let i = 12; i >= 0; i--) fs.lineTo(arch[i][0], arch[i][1]);
+    const fg = new THREE.ExtrudeGeometry(fs, { depth: 0.34, bevelEnabled: true, bevelSize: 0.05, bevelThickness: 0.06, bevelSegments: 3, curveSegments: 10 });
+    fg.rotateY(-Math.PI / 2).translate(e > 0 ? 1.2 : -0.86, 0.52, 9.9);
+    cab.push(tint(fg.index ? fg.toNonIndexed() : fg, 0xffffff));
+    // swept headlamp, turn signal and fog lamp
+    rest.push(quad(e > 0 ? [[0.8, 0.98, 11.15], [1.18, 1.0, 10.98], [1.17, 1.24, 10.9], [0.8, 1.2, 11.12]] : [[-0.8, 1.2, 11.12], [-1.17, 1.24, 10.9], [-1.18, 1.0, 10.98], [-0.8, 0.98, 11.15]], 0xdfe6ea));
+    rest.push(box(0.05, 0.08, 0.16, e * 1.225, 1.06, 10.9, 0xd07a10));
+    // west-coast mirrors on arms
+    rest.push(box(0.4, 0.035, 0.035, e * 1.36, 2.72, 9.02, 0x15161a), box(0.4, 0.035, 0.035, e * 1.36, 2.05, 9.1, 0x15161a), box(0.2, 0.82, 0.13, e * 1.6, 2.38, 9.05, 0x15161a), box(0.16, 0.56, 0.01, e * 1.6, 2.48, 8.98, 0x9aa6b0));
+    // polished tank with straps, steps, chassis fairing behind
+    const tank = new THREE.CylinderGeometry(0.31, 0.31, 1.25, 20).rotateX(Math.PI / 2).translate(e * 0.98, 0.72, 8.35);
+    rest.push(tint(tank.toNonIndexed(), 0xc4c8cb), box(0.66, 0.66, 0.05, e * 0.98, 0.72, 8.0, 0x2a2c2e), box(0.66, 0.66, 0.05, e * 0.98, 0.72, 8.72, 0x2a2c2e));
+    rest.push(box(0.1, 0.62, 1.65, e * 1.19, 0.72, 6.85, 0xd4d6d6));
+    rest.push(box(0.12, 0.14, 0.03, e * 0.95, 1.0, -8.08, 0x9a0c0c));
+    rest.push(box(0.03, 0.62, 5.2, e * 1.24, 0.72, 0.4, 0xc9ccce)); // trailer skirt
+    // chrome stack behind the sleeper
+    const stack = new THREE.CylinderGeometry(0.07, 0.07, 2.6, 12).translate(e * 1.0, 2.6, 5.82);
+    rest.push(tint(stack.toNonIndexed(), 0xb8bcbf));
   }
-  rest.push(box(1.3, 0.75, 0.06, 0, 1.05, 11.24, 0x17191b)); // grille
-  rest.push(box(2.5, 0.28, 0.3, 0, 0.5, 11.05, 0x2a2c2e)); // bumper
+  for (const mx of [-0.8, -0.4, 0, 0.4, 0.8]) rest.push(box(0.1, 0.05, 0.08, mx, 3.3 - Math.abs(mx) * 0.06, 8.6, 0xc9780f)); // roof marker lamps
+  // grille: dark mesh, bright bars and surround
+  rest.push(box(1.2, 0.8, 0.05, 0, 1.1, 11.14, 0x0e0f10));
+  for (let k = 0; k < 6; k++) rest.push(box(1.16, 0.035, 0.03, 0, 0.78 + k * 0.13, 11.175, 0xb4b8bb));
+  rest.push(box(0.05, 0.84, 0.05, 0.62, 1.1, 11.14, 0xb4b8bb), box(0.05, 0.84, 0.05, -0.62, 1.1, 11.14, 0xb4b8bb));
+  const bump = loft([[10.78, 1.23, 0.3, 0.74, 5], [11.1, 1.2, 0.3, 0.74, 5], [11.3, 1.02, 0.32, 0.72, 4]], 0x3a3d40);
+  rest.push(bump, box(0.62, 0.14, 0.02, 0, 0.5, 11.3, 0xe8e8e4));
   // trailer
   rest.push(box(2.6, 2.78, 13.7, 0, 2.62, -1.2, 0xe4e5e3));
   rest.push(box(2.62, 0.14, 13.72, 0, 1.2, -1.2, 0x8f9496));

@@ -203,8 +203,8 @@ function tube(out: Builder, b: Branch, ao: number[], H: number, o: TubeOpts): vo
 
 function radialFor(lod: number, b: Branch): number {
   const r = b.radii[0];
-  if (lod === 0) return b.level === 0 ? 12 : r > 0.12 ? 8 : r > 0.05 ? 6 : r > 0.025 ? 4 : 3;
-  if (lod === 1) return b.level === 0 ? 8 : r > 0.1 ? 6 : r > 0.04 ? 4 : 3;
+  if (lod === 0) return b.level === 0 ? 18 : r > 0.12 ? 8 : r > 0.05 ? 6 : r > 0.025 ? 4 : 3;
+  if (lod === 1) return b.level === 0 ? 10 : r > 0.1 ? 6 : r > 0.04 ? 4 : 3;
   return b.level === 0 ? 6 : 4;
 }
 

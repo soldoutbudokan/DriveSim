@@ -231,9 +231,9 @@ void main() {
   vec4 col = vec4(0.004, 0.007, 0.01, 0.03 + 0.42 * band);
   if (uRain > 0.01) {
     float age = sinceWiped(vP);
-    vec3 b = beads(vP, 0.0075, 0.3 * uRain, age, 1.0);
+    vec3 b = beads(vP, 0.0075, 0.22 * uRain, age, 1.0);
     if (b.z < 0.5) b = beads(vP, 0.0125, 0.2 * uRain, age, 5.0);
-    if (b.z < 0.5) b = beads(vP, 0.0038, 0.4 * uRain, age, 9.0);
+    if (b.z < 0.5) b = beads(vP, 0.0038, 0.2 * uRain, age, 9.0);
     // runners: a few drops track down (or up, at speed) the glass
     vec2 cell = vec2(vP.x / 0.055, 0.0);
     float cid = floor(cell.x);
@@ -254,10 +254,10 @@ void main() {
       // the dark street at its top, with a dark rim
       float rim = smoothstep(0.65, 1.0, length(b.xy));
       float t = 1.0 - smoothstep(-0.75, 0.35, b.y);
-      vec3 c = mix(uSky * 0.1, uSky * 0.95, t) * (1.0 - 0.6 * rim);
+      vec3 c = mix(uSky * 0.42, uSky * 1.15, t) * (1.0 - 0.28 * rim);
       float spec = 1.0 - smoothstep(0.05, 0.22, length(b.xy - vec2(-0.25, 0.35)));
       c += uSky * spec * 0.9;
-      col = vec4(c, b.z * (0.38 + 0.3 * rim));
+      col = vec4(c, b.z * (0.34 + 0.12 * rim));
     } else {
       // thin film left between beads
       col.rgb += uSky * 0.3 * 0.05;
@@ -297,8 +297,8 @@ export class Cockpit {
   private readonly screenMat: THREE.MeshBasicMaterial;
   private readonly glass: THREE.ShaderMaterial;
   private readonly blades: THREE.Object3D[] = [];
-  private readonly rearRT = new THREE.WebGLRenderTarget(640, 176, { type: THREE.HalfFloatType, samples: 2 });
-  private readonly sideRT = new THREE.WebGLRenderTarget(320, 208, { type: THREE.HalfFloatType, samples: 2 });
+  private readonly rearRT = new THREE.WebGLRenderTarget(640, 176, { type: THREE.HalfFloatType, samples: 4, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, anisotropy: 4 });
+  private readonly sideRT = new THREE.WebGLRenderTarget(320, 208, { type: THREE.HalfFloatType, samples: 4, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, anisotropy: 4 });
   private readonly rearCam = new THREE.PerspectiveCamera(20, 640 / 176, 0.4, 420);
   private readonly sideCam = new THREE.PerspectiveCamera(24, 320 / 208, 0.4, 320);
   private time = 0;
@@ -404,7 +404,7 @@ export class Cockpit {
       tabs.push(place(rbox(0.014, 0.017, 0.012, 0.003, 2), cx, 0.871, 0.684 - bow));
     }
     add(std(0x1a1b1d, 0.42), ...slats);
-    add(satin, ...tabs);
+    add(std(0x2c2e31, 0.4), ...tabs);
     // stitched seam along the pad's leading edge
     const stitch: THREE.BufferGeometry[] = [];
     for (let x = -0.76; x < 0.77; x += 0.011) {
@@ -468,8 +468,47 @@ export class Cockpit {
     add(black, place(new THREE.CylinderGeometry(0.038, 0.034, 0.05, 32, 1, true), 0.05, 0.622, 0.18), place(new THREE.CylinderGeometry(0.038, 0.034, 0.05, 32, 1, true), -0.045, 0.622, 0.18));
     add(tan, place(rbox(0.25, 0.07, 0.34, 0.03), 0, 0.655, -0.17));
     // climate keys under the vents
-    add(gloss, place(rbox(0.3, 0.032, 0.012, 0.005), 0, 0.802, 0.655, 0.05));
-    add(satin, place(new THREE.CylinderGeometry(0.0135, 0.0145, 0.018, 32), 0.125, 0.802, 0.647, Math.PI / 2), place(new THREE.CylinderGeometry(0.0135, 0.0145, 0.018, 32), -0.125, 0.802, 0.647, Math.PI / 2));
+    const trimDark = std(0x141517, 0.55);
+    add(trimDark, place(rbox(0.33, 0.044, 0.012, 0.007), 0, 0.802, 0.655, 0.05));
+    {
+      // backlit readout between two knurled temperature dials
+      const [cc, cg] = canvas(768, 96);
+      cg.fillStyle = '#050608';
+      cg.fillRect(0, 0, 768, 96);
+      cg.textAlign = 'center';
+      cg.textBaseline = 'middle';
+      cg.fillStyle = '#dfe7ee';
+      cg.font = '600 46px "Barlow", "Helvetica Neue", Arial, sans-serif';
+      cg.fillText('21.0°', 110, 50);
+      cg.fillText('21.5°', 658, 50);
+      cg.font = '600 26px "Barlow", "Helvetica Neue", Arial, sans-serif';
+      cg.fillStyle = '#8fa0ae';
+      cg.fillText('AUTO', 236, 50);
+      cg.fillText('A/C', 532, 50);
+      for (let i = 0; i < 7; i++) {
+        cg.fillStyle = i < 3 ? '#58b4ff' : '#26303a';
+        cg.fillRect(318 + i * 20, 62 - 6 - i * 4, 12, 12 + i * 4);
+      }
+      const ct = new THREE.CanvasTexture(cc);
+      ct.colorSpace = THREE.SRGBColorSpace;
+      ct.anisotropy = 8;
+      const readout = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.025), new THREE.MeshBasicMaterial({ map: ct, toneMapped: false, color: 0x8c8c8c }));
+      readout.position.set(0, 0.8025, 0.6482);
+      readout.rotation.set(0.05, Math.PI, 0);
+      g.add(readout);
+    }
+    const dials: THREE.BufferGeometry[] = [];
+    const caps: THREE.BufferGeometry[] = [];
+    for (const s of [1, -1]) {
+      dials.push(place(new THREE.CylinderGeometry(0.0155, 0.0165, 0.02, 40), s * 0.134, 0.802, 0.645, Math.PI / 2));
+      for (let k = 0; k < 28; k++) {
+        const a = (k / 28) * Math.PI * 2;
+        dials.push(place(new THREE.BoxGeometry(0.0013, 0.0013, 0.016), s * 0.134 + Math.cos(a) * 0.0163, 0.802 + Math.sin(a) * 0.0163, 0.645));
+      }
+      caps.push(place(new THREE.TorusGeometry(0.0128, 0.0011, 8, 40), s * 0.134, 0.802, 0.6352), place(new THREE.BoxGeometry(0.0012, 0.006, 0.001), s * 0.134, 0.8085, 0.6348));
+    }
+    add(trimDark, ...dials);
+    add(satin, ...caps);
 
     /* steering wheel */
     const wheelPos: V3 = [0.37, 0.795, 0.43];
@@ -746,10 +785,10 @@ export class Cockpit {
     roundRect(g, lx - 37, 79, 74, 96, 6);
     g.stroke();
     g.fillStyle = '#121417';
-    g.font = font(700, 15);
-    g.fillText('MAXIMUM', lx, 102);
-    g.font = font(700, 54);
-    g.fillText(String(Math.round(s.limitKmh)), lx, 155);
+    g.font = font(700, 13);
+    g.fillText('MAXIMUM', lx, 101);
+    g.font = font(700, s.limitKmh >= 100 ? 41 : 54);
+    g.fillText(String(Math.round(s.limitKmh)), lx, s.limitKmh >= 100 ? 151 : 155);
     // telltales
     const arrow = (x: number, dir: number, on: boolean): void => {
       g.fillStyle = on ? '#3ee06f' : '#16201b';

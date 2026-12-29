@@ -165,7 +165,7 @@ export class SkySystem {
         this.tmp.copy(OVERCAST_TINT).multiplyScalar((l * 0.55 + 0.002) / 0.58);
         out.lerp(this.tmp, Math.min(1, oc * 1.4));
       }
-      if (oc > 0 && this.nightSky > 0) out.add(this.tmp.setRGB(0.05, 0.037, 0.028).multiplyScalar(oc * 1.6 * this.nightSky));
+      if (oc > 0 && this.nightSky > 0) out.add(this.tmp.setRGB(0.042, 0.036, 0.034).multiplyScalar(oc * 1.6 * this.nightSky));
       out.r += nightMix.r * this.nightSky;
       out.g += nightMix.g * this.nightSky;
       out.b += nightMix.b * this.nightSky;

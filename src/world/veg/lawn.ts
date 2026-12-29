@@ -257,6 +257,32 @@ const FRAG_MAP = /* glsl */ `
   g = mix( g, g * uLawnLush, lush );
   g = mix( g, mix( g, uLawnDry, 0.22 ), dry );
   g *= 0.95 + 0.1 * nz2.b;
+  // an ordinary city lawn is never one green: clover and plantain patches, a tired
+  // straw-coloured thin spot here and there, broad tonal drift over tens of metres
+  if ( uLawnAmt.w < 0.5 ) {
+    vec4 nz3 = texture2D( uLawnNoise, wp * ( 1.0 / 5.3 ) + vec2( 0.71, 0.13 ) );
+    vec4 nz4 = texture2D( uLawnNoise, wp * ( 1.0 / 121.0 ) + 0.5 );
+    float blade = dot( t1.rgb, vec3( 0.3, 0.59, 0.11 ) ) - 0.25;
+    float clover = smoothstep( 0.6, 0.7, nz3.r + blade * 0.35 ) * smoothstep( 0.42, 0.6, nz2.a );
+    g = mix( g, g * vec3( 0.8, 0.93, 0.92 ), clover * 0.6 );
+    float straw = smoothstep( 0.56, 0.78, nz3.g * 0.6 + nz.a * 0.4 + blade * 0.5 );
+    g = mix( g, mix( g, uLawnDry, 0.5 ), straw * 0.75 );
+    g *= mix( vec3( 0.86, 0.9, 0.86 ), vec3( 1.13, 1.08, 1.02 ), smoothstep( 0.3, 0.7, nz4.r ) );
+    // a few fallen leaves, only where they are big enough to see
+    float px = length( fwidth( wp ) );
+    if ( px < 0.05 ) {
+      vec2 lc = floor( wp / 0.42 );
+      vec2 lh = fract( sin( vec2( dot( lc, vec2( 127.1, 311.7 ) ), dot( lc, vec2( 269.5, 183.3 ) ) ) ) * 43758.5453 );
+      if ( lh.x * lh.y > 0.62 - 0.3 * nz2.r ) {
+        vec2 lq = wp / 0.42 - lc - 0.3 - 0.4 * fract( lh * 17.3 );
+        float la = lh.x * 41.0;
+        lq = mat2( cos( la ), -sin( la ), sin( la ), cos( la ) ) * lq * 0.42;
+        float lr = length( lq * vec2( 1.0, 1.5 ) ) + 0.007 * sin( atan( lq.y, lq.x ) * 5.0 );
+        float leaf = ( 1.0 - smoothstep( 0.024, 0.026 + px, lr ) ) * ( 1.0 - smoothstep( 0.02, 0.05, px ) );
+        g = mix( g, mix( vec3( 0.30, 0.17, 0.06 ), vec3( 0.42, 0.33, 0.10 ), fract( lh.y * 7.7 ) ), leaf * 0.85 );
+      }
+    }
+  }
   // rare worn / bare patches with ragged, blade-broken edges
   float tl = dot( t1.rgb, vec3( 0.3, 0.59, 0.11 ) );
   float worn = smoothstep( 0.0, 0.09, nz.a - ( 0.8 - uLawnAmt.z * 0.3 ) + ( tl - 0.25 ) * 0.25 + ( nz2.b - 0.5 ) * 0.12 );
@@ -320,6 +346,6 @@ export function lawnMaterial(o: LawnOpts = {}): THREE.MeshStandardMaterial {
       // far lawn: flatten the blade normals so they don't sparkle
       .replace('mapN.xy *= normalScale;', 'mapN.xy *= normalScale * ( 1.0 - lawnFar * 0.85 );');
   };
-  mat.customProgramCacheKey = () => `veg-lawn-${mode}`;
+  mat.customProgramCacheKey = () => `veg-lawn2-${mode}`;
   return mat;
 }

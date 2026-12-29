@@ -190,7 +190,12 @@ export function buildProps(net: RoadNetwork, collision: CollisionWorld, seed = 2
         furn.batch.add('sidewalk', pathSlab(2.4, bd), cx, 0.02, cz);
         for (const [dx, dz, h] of [[-4, 3, 0], [4, -3, Math.PI], [3, 4, Math.PI / 2], [-3, -4, -Math.PI / 2]] as Array<[number, number, number]>) furn.bench(cx + dx, cz + dz, h);
         furn.bin(cx + 5.5, cz + 5.5);
-        for (let i = 0; i < 6; i++) bushes.push({ x: x0 + rng() * bw, z: z0 + rng() * bd, s: 0.8 + rng() * 0.8 });
+        // shrubs grow in planted groups, not one by one across the lawn
+        for (let c = 0; c < 2; c++) {
+          const gx = x0 + (0.12 + 0.76 * rng()) * bw;
+          const gz = z0 + (0.12 + 0.76 * rng()) * bd;
+          for (let i = 0; i < 6; i++) bushes.push({ x: gx + (rng() - 0.5) * 5.5, z: gz + (rng() - 0.5) * 2.6, s: 0.6 + rng() * 0.6 });
+        }
       } else {
         addSchool(bctx, x0 - 6, z0 - 8, x1 + 6, z1 + 8);
       }

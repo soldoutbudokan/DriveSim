@@ -109,7 +109,7 @@ void main() {
   // the light-polluted night sky
   vec3 night = mix(uNightHorizon, uNightZenith, pow(yc, 0.45));
   // low cloud over a big city glows with its own lamps
-  sky += mix(night, vec3(0.075, 0.056, 0.042) * (1.25 - 0.45 * yc), uOvercast * 0.8) * uNightSky;
+  sky += mix(night, vec3(0.058, 0.050, 0.047) * (1.25 - 0.45 * yc), uOvercast * 0.8) * uNightSky;
 
   if (uEnvPass > 0.5) {
     // as ambient light a clear sky is less blue than it looks: haze, street
@@ -167,7 +167,7 @@ void main() {
     if (strat > 0.0) {
       vec2 sp = (uCamXZ + d.xz * (1200.0 / max(y, 0.02))) / 1000.0;
       float n = texture2D(uCloudMap, sp / CLOUD_TILE + uCloudOffset * 0.05).b;
-      vec3 deck = vec3(0.80, 0.83, 0.86) * skyLum * (0.5 + 0.25 * n) + vec3(0.07, 0.052, 0.039) * (0.8 + 0.5 * n - 0.35 * yc) * uNightSky;
+      vec3 deck = vec3(0.80, 0.83, 0.86) * skyLum * (0.5 + 0.25 * n) + vec3(0.055, 0.047, 0.044) * (0.8 + 0.5 * n - 0.35 * yc) * uNightSky;
       sky = mix(sky, deck, strat * smoothstep(0.0, 0.08, y));
       // low deck and falling rain or snow dissolve the horizon into the haze that
       // hides the far towers, so those never stand out lighter than the sky

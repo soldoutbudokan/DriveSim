@@ -22,8 +22,8 @@ export interface BarkSet {
   rough: THREE.Texture;
 }
 
-const W = 256;
-const H = 512;
+const W = 512;
+const H = 1024;
 
 /** Tileable cellular noise: distance to the nearest and second-nearest feature points. */
 function cells(nx: number, ny: number, seed: number, jitter = 0.9): (x: number, y: number) => [number, number, number] {
@@ -65,13 +65,19 @@ function cells(nx: number, ny: number, seed: number, jitter = 0.9): (x: number, 
 }
 
 const cache = new Map<BarkKind, BarkSet>();
+let noises: Float32Array[] | null = null;
+const sstep = (a: number, b: number, x: number): number => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
 
 export function barkSet(kind: BarkKind): BarkSet {
   const hit = cache.get(kind);
   if (hit) return hit;
-  const n1 = noiseField(W, H, 51, 8, 4, 0.55);
-  const n2 = noiseField(W, H, 53, 24, 3, 0.5);
-  const n3 = noiseField(W, H, 57, 3, 3, 0.5);
+  noises ??= [noiseField(W, H, 51, 8, 4, 0.55), noiseField(W, H, 53, 24, 4, 0.55), noiseField(W, H, 57, 3, 3, 0.5)];
+  const [n1, n2, n3] = noises;
+  // the same noise read with v squeezed or stretched gives grain along the trunk
+  const grain = (x: number, y: number, k: number): number => n2[((Math.floor(y / k) + 331) % H) * W + ((x * 3 + 77) % W)];
   const height = new Float32Array(W * H);
   const alb = new Float32Array(W * H * 3);
   const rough = new Float32Array(W * H);
@@ -83,8 +89,8 @@ export function barkSet(kind: BarkKind): BarkSet {
     rough[i] = r;
   };
   let cellF: ((x: number, y: number) => [number, number, number]) | null = null;
-  if (kind === 'plates') cellF = cells(5, 4, 61, 0.8);
-  if (kind === 'shaggy') cellF = cells(9, 3, 63, 0.85);
+  if (kind === 'plates') cellF = cells(7, 3, 61, 0.95);
+  if (kind === 'shaggy') cellF = cells(8, 2, 63, 0.95);
   if (kind === 'scaly') cellF = cells(14, 22, 67, 0.9);
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
@@ -97,39 +103,47 @@ export function barkSet(kind: BarkKind): BarkSet {
       // lichen / grime blotches shared by all kinds
       const blotch = Math.max(0, c - 0.58) * 2.2;
       const lichen: [number, number, number] = [1 - blotch * 0.12, 1 + blotch * 0.04, 1 - blotch * 0.2];
+      const g = grain(x, y, 8);
       if (kind === 'interlace') {
-        // interlacing diamonds: two crossing sets of slanted ridges warped by noise
-        const w = (a - 0.5) * 0.9;
-        const r1 = Math.abs(Math.sin((u * 9 + v * 2.2 + w) * Math.PI));
-        const r2 = Math.abs(Math.sin((u * 9 - v * 2.2 + w * 0.8) * Math.PI));
-        const ridge = Math.pow(Math.min(r1, r2), 0.6);
-        const h = ridge * 0.75 + b * 0.25;
-        set(i, h, 0.55 + h * 0.4 + (b - 0.5) * 0.1, lichen, 0.82 + (1 - h) * 0.15);
+        // interlacing ridges: slanted sets that wander, merge and break
+        const w = (a - 0.5) * 1.5 + (b - 0.5) * 0.35;
+        const w2 = (n1[((y + 400) % H) * W + ((x + 190) % W)] - 0.5) * 1.5 + (b - 0.5) * 0.35;
+        const r1 = Math.abs(Math.sin((u * 7 + v * 2 + w) * Math.PI));
+        const r2 = Math.abs(Math.sin((u * 7 - v * 2 + w2) * Math.PI));
+        const m = Math.min(r1 + 0.18 * r2, r2 + 0.18 * r1);
+        const ridge = sstep(0.05, 0.62, m);
+        const h = ridge * 0.68 + g * 0.2 + b * 0.12;
+        set(i, h, 0.46 + ridge * 0.32 + (g - 0.5) * 0.28 + (b - 0.5) * 0.14, lichen, 0.84 + (1 - ridge) * 0.13);
       } else if (kind === 'furrow') {
-        // long vertical ridges with wandering, branching furrows
-        const w = (a - 0.5) * 1.6 + (b - 0.5) * 0.3;
+        // flat-topped vertical ridges, the furrows between them forking and closing
+        const w = (a - 0.5) * 2.4 + (b - 0.5) * 0.35;
         const f = Math.abs(Math.sin((u * 7 + w) * Math.PI));
-        const flat = Math.min(1, Math.pow(f, 0.35) * 1.15);
-        const h = flat * 0.8 + b * 0.2;
-        set(i, h, 0.42 + flat * 0.5 + (b - 0.5) * 0.12, lichen, 0.8 + (1 - flat) * 0.18);
+        const close = sstep(0.35, 0.7, n1[((y * 2 + 97) % H) * W + ((x + 60) % W)]) * 0.45;
+        const flat = Math.max(close, sstep(0.04, 0.5, f));
+        const crack = sstep(0.62, 0.72, n1[((y * 3 + 211) % H) * W + (Math.floor(x / 2 + 40) % W)]) * 0.12;
+        const h = flat * 0.75 + g * 0.17 + b * 0.08 - crack;
+        set(i, h, 0.4 + flat * 0.36 + (g - 0.5) * 0.3 + (b - 0.5) * 0.12 - crack, lichen, 0.82 + (1 - flat) * 0.16);
       } else if (kind === 'plates' && cellF) {
-        // plates elongated 4:1 vertically, dark deep fissures
-        const [d1, d2, id] = cellF(u * 5 + (a - 0.5) * 0.4, v * 4);
-        const edge = Math.min(1, (d2 - d1) * 3.2);
-        const plate = Math.pow(edge, 0.5);
-        const h = plate * (0.82 + id * 0.18) + (b - 0.5) * 0.12;
-        set(i, h, 0.3 + plate * (0.55 + id * 0.15) + (b - 0.5) * 0.1, lichen, 0.78 + (1 - plate) * 0.2);
+        // long narrow plates, ragged at the edges, thin layers lifting at the ends
+        const [d1, d2, id] = cellF(u * 7 + (a - 0.5) * 0.9 + (b - 0.5) * 0.35, v * 3 + (a - 0.5) * 0.5);
+        const wide = 0.03 + 0.1 * n1[((y + 123) % H) * W + ((x + 77) % W)];
+        const plate = sstep(0.01, wide * 2, d2 - d1);
+        // stepped layers inside a plate
+        const step = Math.floor((d1 * 1.6 + (b - 0.5) * 0.5 + (a - 0.5) * 0.5) * 5) / 5;
+        const h = plate * (0.72 + id * 0.12 - step * 0.22) + g * 0.12 + b * 0.05;
+        set(i, h, 0.36 + plate * (0.32 + id * 0.14 - step * 0.1) + (g - 0.5) * 0.24 + (b - 0.5) * 0.1, lichen, 0.8 + (1 - plate) * 0.17);
       } else if (kind === 'shaggy' && cellF) {
-        // long strips, edges curling up (lighter, raised) over darker under-bark
-        const [d1, d2, id] = cellF(u * 9 + (a - 0.5) * 0.6, v * 3);
-        const edge = Math.min(1, (d2 - d1) * 2.4);
-        const strip = Math.pow(edge, 0.7);
-        const curl = Math.exp(-Math.pow((edge - 0.18) / 0.1, 2)) * 0.5;
-        const h = strip * 0.7 + curl + b * 0.15;
-        set(i, h, 0.42 + strip * 0.42 + curl * 0.3 + (id - 0.5) * 0.12 + (b - 0.5) * 0.08, lichen, 0.75 + (1 - strip) * 0.2);
+        // long strips lifting along their edges over darker under-bark
+        const [d1, d2, id] = cellF(u * 8 + (a - 0.5) * 1.2 + (b - 0.5) * 0.25, v * 2 + (c - 0.5) * 0.8);
+        const e = d2 - d1;
+        const strip = sstep(0.02, 0.2, e);
+        const curl = Math.exp(-Math.pow((e - 0.2) / 0.09, 2)) * 0.22;
+        const layer = Math.floor((d1 + (a - 0.5) * 0.6 + id) * 4) / 4;
+        const h = strip * 0.6 + curl + g * 0.16 + layer * 0.08;
+        set(i, h, 0.44 + strip * 0.26 + curl * 0.3 + (id - 0.5) * 0.1 + (g - 0.5) * 0.24, lichen, 0.8 + (1 - strip) * 0.16);
       } else if (cellF) {
         // scaly: small rounded flakes
-        const [d1, d2, id] = cellF(u * 14 + (a - 0.5) * 0.5, v * 22);
+        const [d1, d2, id] = cellF(u * 14 + (a - 0.5) * 0.9 + (b - 0.5) * 0.7, v * 22 + (b - 0.5) * 0.9);
         const edge = Math.min(1, (d2 - d1) * 2.6);
         const sc = Math.pow(edge, 0.6);
         const h = sc * 0.8 + (1 - d1) * 0.2;

@@ -199,7 +199,7 @@ const TINT: Record<Shrub, RGB> = {
   cedar: [1, 1, 1],
   yew: [0.78, 0.86, 0.8],
   boxwood: [1.4, 1.38, 1.05],
-  burningBush: [3.1, 0.95, 0.75],
+  burningBush: [1.5, 1.15, 0.8],
 };
 
 const P = new THREE.Vector3();
@@ -354,24 +354,27 @@ function bushGeometry(b: BushSpot, rng: () => number, kind: Shrub): { core: THRE
   const R = b.s;
   const H = R * (1.3 + rng() * 0.35);
   // polyhedra come unindexed: weld so the sculpted ball shades smoothly
-  const raw = new THREE.IcosahedronGeometry(1, R > 0.9 ? 3 : 2);
+  const raw = new THREE.IcosahedronGeometry(1, R > 0.9 ? 4 : 3);
   raw.deleteAttribute('normal');
   raw.deleteAttribute('uv');
   const ball = mergeVertices(raw);
   const s: Sculpt = {
     height: H,
     seed: Math.floor(rng() * 1e6),
-    amp: 0.09 * R + 0.03,
+    amp: 0.2 * R + 0.04,
     tint: TINT[kind],
     shape(p, out, dir) {
       dir.copy(p).normalize();
-      // a squashed ball resting on (and slightly into) the ground
-      out.set(p.x * R, Math.max(0.02, (p.y * 0.5 + 0.5) * H - 0.04 * R), p.z * R);
+      // a mound of foliage: full right down to the ground, never a ball balanced on it
+      const hr = Math.hypot(p.x, p.z);
+      const full = p.y < 0.1 ? (0.98 - 0.12 * Math.min(1, Math.max(0, -p.y))) / Math.max(0.3, hr) : 1;
+      const w = R * (p.y < 0.1 ? Math.min(full, 3.2) : 1);
+      out.set(p.x * w, Math.max(-0.05, (p.y * 0.62 + 0.38) * H), p.z * w);
       if (p.y < -0.6) dir.set(0, -1, 0);
     },
   };
   sculpt(ball, s, b.x, b.z);
-  const fringe = sprigs(ball, Math.round(R * R * 30 + 4), rng, H * 0.3);
+  const fringe = sprigs(ball, Math.round(R * R * 75 + 10), rng, H * 0.08);
   return { core: ball, fringe };
 }
 

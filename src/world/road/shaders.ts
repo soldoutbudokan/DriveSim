@@ -204,6 +204,9 @@ void roadSurface() {
   }
 #ifdef TRACKBED
   // tyre and oil streaks on the concrete (#75736F over #9A9893)
+  // years of tyres and brake dust: a warm mid grey, each pour a slightly different one
+  alb *= vec3(0.70, 0.685, 0.66) * (0.92 + 0.16 * fract(sin(floor(s / 6.0 + seed) * 12.9898) * 43758.5));
+  alb *= 0.9 + 0.2 * rNL(vec2(s * 0.03, lat * 0.12)).r;
   alb *= 1.0 - wheel * 0.2 * (0.6 + 0.4 * nzC.r);
   alb *= 1.0 - oil * 0.25;
   rough -= wheel * 0.08;

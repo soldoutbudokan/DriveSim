@@ -463,7 +463,7 @@ export function glassMaterial(): THREE.MeshPhysicalMaterial {
   m.onBeforeCompile = (sh) => {
     sh.fragmentShader = sh.fragmentShader.replace(
       '#include <opaque_fragment>',
-      'gl_FragColor = vec4( outgoingLight - totalDiffuse * ( 1.0 - diffuseColor.a ), diffuseColor.a );',
+      'gl_FragColor = vec4( min( outgoingLight, vec3( 12.0 ) ) - totalDiffuse * ( 1.0 - diffuseColor.a ), diffuseColor.a );',
     );
   };
   m.customProgramCacheKey = () => 'vehicle-glass';
