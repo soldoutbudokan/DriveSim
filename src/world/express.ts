@@ -304,7 +304,7 @@ export class ExpressTraffic {
           vp.xy += position.xy * r;
           vp.z += 0.3;
           vP = position.xy;
-          vC = head ? vec3(1.0, 0.95, 0.86) * (0.4 + 16.0 * pow(facing, 5.0)) : vec3(1.0, 0.03, 0.015) * 3.2 * smoothstep(0.0, 0.25, facing);
+          vC = head ? vec3(1.0, 0.95, 0.86) * (0.4 + 16.0 * pow(max(facing, 0.0), 5.0)) : vec3(1.0, 0.03, 0.015) * 3.2 * smoothstep(0.0, 0.25, facing);
           vC *= uNight;
           gl_Position = projectionMatrix * vp;
         }`,

@@ -41,7 +41,7 @@ void rWetMirror(inout ReflectedLight rl, vec3 wpos, vec3 tn, float rough, float 
     w += k;
   }
   c /= w;
-  float F = 0.025 + 0.975 * pow(1.0 - cosV, 5.0);
+  float F = 0.025 + 0.975 * pow(clamp(1.0 - cosV, 0.0, 1.0), 5.0);
   // broken film on open asphalt, closed film in puddles
   float film = mix(1.0, 0.5, smoothstep(0.06, 0.4, rough));
   rl.indirectSpecular = mix(rl.indirectSpecular, c * F * film, clamp(wet * 1.2, 0.0, 1.0));

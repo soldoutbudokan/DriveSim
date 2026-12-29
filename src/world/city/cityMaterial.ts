@@ -67,7 +67,8 @@ float cfbm(vec2 p) {
   }
   return s;
 }
-vec3 lin(vec3 c) { return pow(c, vec3(2.2)); }
+float sq1(float x) { return x * x; }
+vec3 lin(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
 
 /* ---- brick (common bond: a header course every sixth) ---- */
 const float COURSE = 0.0667;
@@ -173,13 +174,13 @@ vec4 shopDisplay(vec2 q, vec2 size, float seed, float trade, float fw) {
       float skinD = min(length((m - vec2(0.0, 1.66)) / vec2(0.72, 1.0)) - 0.1, seg2(m, vec2(0.0, 1.45), vec2(0.0, 1.6)) - 0.04);
       float legs = min(seg2(m, vec2(-0.075, 0.05), vec2(-0.07, 0.85)), seg2(m, vec2(0.1, 0.05), vec2(0.06, 0.85))) - mix(0.05, 0.075, clamp(m.y, 0.0, 1.0));
       float hemY = mix(0.86, 0.5 + 0.2 * h1, coat);
-      float half_ = mix(0.155 + 0.05 * coat, 0.2, smoothstep(hemY, 1.4, m.y)) - 0.035 * exp(-pow((m.y - 1.08) / 0.12, 2.0));
+      float half_ = mix(0.155 + 0.05 * coat, 0.2, smoothstep(hemY, 1.4, m.y)) - 0.035 * exp(-sq1((m.y - 1.08) / 0.12));
       half_ *= 1.0 - smoothstep(1.4, 1.53, m.y) * 0.72;
       float top = max(abs(m.x) - half_, max(hemY - m.y, m.y - 1.52));
       top = min(top, min(seg2(m, vec2(-0.2, 1.42), vec2(-0.27, 0.92)), seg2(m, vec2(0.2, 1.42), vec2(0.25 - 0.1 * h1, 0.98))) - 0.05);
       vec3 cTop = h1 < 0.4 ? vec3(0.05, 0.05, 0.06) : (h1 < 0.6 ? vec3(0.42, 0.3, 0.18) : (h1 < 0.75 ? vec3(0.62, 0.58, 0.5) : (h1 < 0.88 ? vec3(0.35, 0.05, 0.05) : vec3(0.08, 0.14, 0.26))));
       vec3 cLeg = h2 < 0.5 ? vec3(0.05, 0.07, 0.13) : vec3(0.1, 0.09, 0.08);
-      float round_ = 0.65 + 0.35 * sqrt(max(0.0, 1.0 - pow(clamp(m.x / 0.25, -1.0, 1.0), 2.0)));
+      float round_ = 0.65 + 0.35 * sqrt(max(0.0, 1.0 - sq1(clamp(m.x / 0.25, -1.0, 1.0))));
       float al = soft(legs, w); c = cLeg; a = al;
       float at = soft(top, w); c = mix(c, cTop, at); a = max(a, at);
       float as = soft(skinD, w); c = mix(c, vec3(0.4, 0.37, 0.33), as * (1.0 - at)); a = max(a, as);
@@ -730,7 +731,7 @@ CitySurf evalCity(vec2 uv, vec2 duvx, vec2 duvy, float fw, out vec2 dh) {
       }
     }
     float NdV = clamp(dot(N, V), 0.0, 1.0);
-    float F = 0.04 + 0.96 * pow(1.0 - NdV, 5.0);
+    float F = 0.04 + 0.96 * pow(clamp(1.0 - NdV, 0.0, 1.0), 5.0);
     s.emit = inside * (1.0 - F) * 0.92 * (1.0 - paper) + neon * (1.0 - F * 0.5);
     // old panes are never perfectly flat or coplanar: tilt each one a little
     vec2 tilt = (vec2(ws, ws2) - 0.5) * 0.035 + vec2(0.0, 0.012 * sin(uv.x * 3.0 + ws * 6.0));
@@ -767,7 +768,7 @@ CitySurf evalCity(vec2 uv, vec2 duvx, vec2 duvy, float fw, out vec2 dh) {
     vec3 V = normalize(cameraPosition - wp);
     vec3 N = normalize(vCityNrm);
     float NdV = clamp(dot(N, V), 0.0, 1.0);
-    float F = 0.08 + 0.92 * pow(1.0 - NdV, 5.0);
+    float F = 0.08 + 0.92 * pow(clamp(1.0 - NdV, 0.0, 1.0), 5.0);
     if (isSpandrel > 0.5) {
       s.glass = 1.0;
       s.albedo = tint * 0.06;
