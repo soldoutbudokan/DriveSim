@@ -103,13 +103,16 @@ vVegLeaf = aLeaf;
   vec3 wdir = transpose( vegIM ) * vec3( uVegWind.x, 0.0, uVegWind.y ) / vegS2;
   float gust = 0.62 + 0.38 * sin( t * 0.37 + iph * 0.5 ) * sin( t * 0.23 + iph * 0.9 + 1.3 );
   float sway = sin( t * 0.9 + iph ) * 0.6 + sin( t * 1.53 + iph * 1.7 ) * 0.4;
+  // past a few car lengths single leaves are thinner than a pixel: moving them
+  // only makes the crown sparkle, so far trees sway as a whole instead
+  float still = smoothstep( 14.0, 45.0, distance( vegIPos.xz, uVegLodRef.xz ) );
   vec3 off = wdir * aWind.x * str * ( 0.11 + 0.07 * sway ) * gust;
   float ph = aWind.z * 6.2832;
   float bp = t * ( 1.6 + aWind.z * 1.2 ) + ph + iph;
-  off += vec3( sin( bp ), 0.4 * sin( bp * 1.37 + 1.0 ), cos( bp * 0.83 ) ) * aWind.y * str * 0.06 * gust / sqrt( vegS2 );
+  off += vec3( sin( bp ), 0.4 * sin( bp * 1.37 + 1.0 ), cos( bp * 0.83 ) ) * aWind.y * str * 0.06 * ( 1.0 - 0.85 * still ) * gust / sqrt( vegS2 );
   #ifdef VEG_LEAF
   float fp = t * ( 5.5 + aLeaf.z * 5.0 ) + ph * 3.0 + iph * 2.0;
-  off += normal * sin( fp ) * aWind.w * str * uVegFlutter * 0.03 * ( 0.5 + gust ) / sqrt( vegS2 );
+  off += normal * sin( fp ) * aWind.w * str * uVegFlutter * 0.03 * ( 1.0 - still ) * ( 0.5 + gust ) / sqrt( vegS2 );
   #endif
   transformed += off;
 }

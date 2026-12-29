@@ -17,6 +17,7 @@
  * the fine chop stays crisp kilometres from the world origin.
  */
 
+import { sceneClock } from '../../core/clock';
 import * as THREE from 'three';
 import { mulberry32 } from '../../core/math';
 import { WATER_Y, shoreZ } from './geo';
@@ -377,9 +378,8 @@ export function buildLake(group: THREE.Group): WaterHandle {
   mesh.name = 'lakeOntario';
   mesh.renderOrder = -2;
 
-  const t0 = performance.now();
   mesh.onBeforeRender = (_r, _s, camera) => {
-    const t = (performance.now() - t0) / 1000;
+    const t = sceneClock.t;
     uniforms.uTimeW.value = t;
     // origin at the camera (double precision on the CPU); per-layer offsets absorb it exactly
     const ox = camera.position.x;

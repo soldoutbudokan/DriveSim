@@ -11,6 +11,7 @@
  * shader-side morph bands are wider than that step so swaps never pop.
  */
 
+import { sceneClock } from '../../core/clock';
 import * as THREE from 'three';
 import { LOD_KEEP, type TreeGeometry } from './treeMesh';
 import { LOD_BANDS, speciesMaterials, vegUniforms } from './foliage';
@@ -279,7 +280,7 @@ export class TreeField extends THREE.LOD {
 
   /** Called by the renderer for every camera before projection (THREE.LOD contract). */
   update(camera: THREE.Camera): void {
-    vegUniforms.uVegTime.value = performance.now() / 1000;
+    vegUniforms.uVegTime.value = sceneClock.t;
     const cp = camera.getWorldPosition(P);
     vegUniforms.uVegLodRef.value.copy(cp);
     if (!this.primed) {

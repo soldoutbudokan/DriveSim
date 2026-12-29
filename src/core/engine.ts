@@ -4,6 +4,7 @@
  * replay) orchestrate on top of this via hooks.
  */
 
+import { sceneClock } from './clock';
 import * as THREE from 'three';
 import { Emitter } from './events';
 import type { GameEvents, CameraMode } from './types';
@@ -619,6 +620,7 @@ export class Engine {
         this.probeWasOn = probeOn;
       }
       this.scene.environmentIntensity = 0.82;
+      sceneClock.t += dt;
       updateLod(cp);
       this.world.viewFrom?.(cp.x, cp.z);
       this.world.setNight?.(this.sky.nightFactor);

@@ -168,7 +168,7 @@ export class PostStack {
         uExposure: { value: 1 },
         // a touch warmer than daylight balance: open shade is lit by blue sky
         uWhite: { value: new THREE.Vector3(1.025, 1.0, 0.955) },
-        uContrast: { value: 0.16 },
+        uContrast: { value: 0.2 },
         uSaturation: { value: 0.86 },
         uVignette: { value: 0.18 },
         uGrain: { value: 0.012 },

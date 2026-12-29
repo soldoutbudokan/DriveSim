@@ -13,6 +13,7 @@
  * beacons.
  */
 
+import { sceneClock } from '../../core/clock';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { mulberry32 } from '../../core/math';
@@ -445,9 +446,8 @@ export function buildCnTower(parent: THREE.Group, x: number, z: number): CnTower
   });
 
   let night = 0;
-  const t0 = performance.now();
   beacons.onBeforeRender = () => {
-    const t = (performance.now() - t0) / 1000;
+    const t = sceneClock.t;
     // FAA-style slow red flash (~30 per minute), soft rise/fall
     const ph = (t * 0.5) % 1;
     const flash = ph < 0.45 ? Math.sin((ph / 0.45) * Math.PI) : 0;
